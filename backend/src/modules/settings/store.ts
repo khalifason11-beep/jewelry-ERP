@@ -5,7 +5,7 @@
 import { desc, eq, inArray, sql } from 'drizzle-orm';
 import { t, type DB, type Executor } from '@jerp/database';
 import {
-  LABEL_DEFAULT_BARCODE_DIGITS,
+  LABEL_DEFAULT_VALUE_DIGITS,
   labelLayout,
   DEFAULT_SETTINGS,
   SETTING_KEYS,
@@ -122,11 +122,14 @@ export class SettingsStore {
     for (const [key, value] of Object.entries(parsed)) next = withSetting(next, key as SettingKey, value);
     const problem = crossFieldProblem(next);
     if (problem) throw badRequest('Invalid value for {field}', { field: problem.key });
-    // LBL-1 (D-lbl1-2): a label size must hold a scannable barcode of the longest piece barcode in stock (12 digits
-    // until there is none), with bars of at least two printer dots; the same rule is checked again at print time.
+    // LBL-1 (D-lbl1-2), LBL-3 (D-lbl3-1): a label size must hold a scannable symbol of the longest label value in stock
+    // (the code's number, 4 to 8 digits; the barcode for any other code), at least LABEL_DEFAULT_VALUE_DIGITS, with bars
+    // of at least two printer dots; the same rule is checked again at print time.
     if (keys.some((k) => k.startsWith('print.label')) && next.print.labelWidthMm != null && next.print.labelHeightMm != null) {
-      const [row] = rows<{ n: number | string | null }>(await exec.execute(sql`SELECT max(length(barcode)) AS n FROM jewelry_items`));
-      const digits = Math.max(LABEL_DEFAULT_BARCODE_DIGITS, Number(row?.n ?? 0));
+      const [row] = rows<{ n: number | string | null }>(
+        await exec.execute(sql`SELECT max(CASE WHEN code ~ '^J-[0-9]{4,8}$' THEN length(code) - 2 ELSE length(barcode) END) AS n FROM jewelry_items`),
+      );
+      const digits = Math.max(LABEL_DEFAULT_VALUE_DIGITS, Number(row?.n ?? 0));
       const layout = labelLayout({ widthMm: next.print.labelWidthMm, heightMm: next.print.labelHeightMm, marginMm: next.print.labelMarginMm }, '6'.repeat(digits));
       if (!layout.ok) {
         throw new AppError(409, 'LABEL_TOO_SMALL', 'This label is too small for a scannable barcode: it needs at least {minWidth} × {minHeight} mm', { minWidth: layout.minWidthMm, minHeight: layout.minHeightMm }, { minWidthMm: layout.minWidthMm, minHeightMm: layout.minHeightMm, digits });

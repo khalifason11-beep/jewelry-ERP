@@ -14,7 +14,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq } from 'drizzle-orm';
 import { t } from '@jerp/database';
-import { LABEL_MAX_COPIES_ONE, type LabelPrintKind } from '@jerp/shared';
+import { LABEL_MAX_COPIES_ONE, labelValue, type LabelPrintKind } from '@jerp/shared';
 import type { Actor, Ctx } from '../../core/context';
 import { requirePerm } from '../../authz';
 import { writeAudit } from '../../core/audit';
@@ -37,7 +37,8 @@ export async function printOpeningLineLabel(ctx: Ctx, actor: Actor, openingId: n
     if (!line) throw notFound('Opening line');
     if (!line.reservedCode || !line.reservedBarcode) throw new AppError(409, 'OPENING_CODES_MISSING', '{n} line(s) of the opening have no piece code: nothing was sealed', { n: 1 });
     const size = labelSizeOf(print);
-    assertLabelFits(size, line.reservedBarcode, line.reservedCode);
+    const value = labelValue(line.reservedCode, line.reservedBarcode);
+    assertLabelFits(size, value, line.reservedCode);
     const [earlier] = await tx.select({ id: t.openingLabelPrints.id }).from(t.openingLabelPrints).where(eq(t.openingLabelPrints.code, line.reservedCode)).orderBy(desc(t.openingLabelPrints.id)).limit(1);
     const kind: LabelPrintKind = earlier ? 'REPRINT' : 'FIRST';
     const batchId = randomUUID();
@@ -66,7 +67,7 @@ export async function printOpeningLineLabel(ctx: Ctx, actor: Actor, openingId: n
       params: { n: 1, copies: input.copies, reprints: kind === 'REPRINT' ? 1 : 0 },
       metadata: { source: 'OPENING_DRAFT', openingId, pieces: [{ code: line.reservedCode, lineNo: line.lineNo, copies: input.copies, kind }] },
     });
-    const result = { batchId, size, labels: [{ lineId: line.id, lineNo: line.lineNo, code: line.reservedCode, barcode: line.reservedBarcode, copies: input.copies, kind }] };
+    const result = { batchId, size, labels: [{ lineId: line.id, lineNo: line.lineNo, code: line.reservedCode, barcode: line.reservedBarcode, value, copies: input.copies, kind }] };
     await opts.idem?.complete(tx, result);
     return result;
   });

@@ -667,6 +667,16 @@ Owner decisions of 2026-11-11 (the plan's Q1–Q10). Plan `docs/plans/LBL-1.md`.
 | D-lbl1-4 | The POS scan (F1) | On Enter the POS looks the typed value up exactly (barcode, or code case-insensitive) in the branch with its own request, never in the rows of an earlier search; not found: «لا توجد قطعة بهذا الرمز», nothing added; the box empties at once; the same piece twice is added once. | owner (Q1) |
 | D-lbl1-5 | Where printing is offered | The piece page (copies 1–20), the stock list (ticked pieces, 1–5 each, at most 200), the supplier order and the sealed opening ("Print labels of these pieces": the server resolves the document's pieces, at most 2,000; for a branch manager, the pieces in the branch now). **Deviations from the plan:** no separate `/labels/print` page (the app's one print module prints them); no `barcode` field added to the order's lines (the server resolves the pieces). | owner (Q7, Q10); deviations built |
 
+## LBL-3: barcodes the scanner reads at the first try
+
+Owner approval of 2026-12-10 («موافق اعتمد الرقم القصير و نفذ الخطة»). Plan `docs/plans/LBL-3.md`.
+
+| ID | Question | Decision | By |
+|---|---|---|---|
+| D-lbl3-1 | What the bars carry (supersedes D-lbl1-2's "the 12-digit barcode") | The **code's number**: `J-1234` → `1234` (4 to 8 digits; `labelValue` in `shared/src/labels.ts`). It is already stored, sequential and unique, so there is no new field and no migration; about a third fewer Code128 modules, so wider bars on the same label. A piece whose code is not `J-` and 4–8 digits keeps its barcode on the label. The 12-digit barcode stays on every piece; labels printed before still scan. The print answers carry `value` (what the bars carry) beside `barcode`. | owner |
+| D-lbl3-2 | The size rule (supersedes D-lbl1-2's 5 mm bars and 10-module quiet zones) | Bars at least **8 mm** high; quiet zones of at least **10 modules and 3 mm** each side; bars of at least 2 dots of the 203 DPI printer (0.25 mm; the widest that fits, at most 4 dots); the piece's **code** under the bars (not the digits). The settings check plans for values of at least 6 digits (the longest in stock when longer): the smallest tag is 25.1 × 13 mm with 1 mm margins. A saved size under 13 mm high is refused at print time (409 `LABEL_TOO_SMALL` with the minimum) until the General Manager changes it. | owner |
+| D-lbl3-5 | The scan | The POS reads a scanned or typed value the same whatever the keyboard layout (`scanValue`): Arabic-Indic and Persian digits become Latin; `J` or «ت» before the digits means the code; 4–8 digits are the code `J-<n>`; more digits a barcode; anything else the old exact text match. The search box takes the focus back after each scan; its hint says a code can be typed by hand when a scan fails. | owner |
+
 ## LBL-2: a piece's label printed before the opening is sealed
 
 Owner approval of 2026-11-15 (phase 1 only) and answers to the plan's Q1–Q7. Plan `docs/plans/LBL-2.md`.

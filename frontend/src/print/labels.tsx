@@ -1,10 +1,11 @@
 // LBL-1 (D-lbl1-2): piece labels, printed through the one print module (D-print-1): one label per page, the page the
 // label's exact size (`@page { size: W H; margin: 0 }`), the label's own inner margin. Each label is one Code128 symbol
-// of the piece's 12-digit barcode, drawn bar by bar with whole printer dots (shared/src/labels.ts), and the same digits
-// under it in Latin digits (owner Q3, Q4). Nothing else: no price, weight, karat or shop name.
+// of the piece's label value, drawn bar by bar with whole printer dots (shared/src/labels.ts). LBL-3 (D-lbl3-1, -2): the
+// value is the code's number (`J-1234` → `1234`); bars at least 8 mm high; quiet zones of at least 3 mm; the piece's
+// code under them. Nothing else: no price, weight, karat or shop name. Pure black on white, crisp edges.
 
 import JsBarcode from 'jsbarcode';
-import { LABEL_QUIET_MODULES, labelLayout, type LabelPrintSource, type LabelSize } from '@jerp/shared';
+import { labelLayout, type LabelPrintSource, type LabelSize } from '@jerp/shared';
 import { postOnce } from '../lib/api';
 import { printDocument } from '../lib/print';
 
@@ -12,6 +13,8 @@ export interface PrintedLabel {
   itemId: number;
   code: string;
   barcode: string;
+  /** LBL-3: what the bars carry (the code's number, or the barcode for any other code). */
+  value: string;
   copies: number;
   kind: 'FIRST' | 'REPRINT';
 }
@@ -28,9 +31,9 @@ export function code128Bars(value: string): string {
   return (out.encodings ?? []).map((e) => e.data).join('');
 }
 
-/** One label: the bars (whole-dot modules, quiet zones included) and the digits under them. */
-export function Label({ value, size }: { value: string; size: LabelSize & { widthMm: number; heightMm: number } }) {
-  const layout = labelLayout(size, value);
+/** One label: the bars (whole-dot modules, quiet zones included) and the text under them (the piece's code). */
+export function Label({ value, text, size, barDots = null }: { value: string; text: string; size: LabelSize & { widthMm: number; heightMm: number }; barDots?: number | null }) {
+  const layout = labelLayout(size, value, barDots);
   if (!layout.ok) return null;
   const bars = code128Bars(value);
   const rects: { x: number; w: number }[] = [];
@@ -41,7 +44,7 @@ export function Label({ value, size }: { value: string; size: LabelSize & { widt
     }
     let j = i;
     while (bars[j] === '1') j++;
-    rects.push({ x: (LABEL_QUIET_MODULES + i) * layout.moduleMm, w: (j - i) * layout.moduleMm });
+    rects.push({ x: layout.quietMm + i * layout.moduleMm, w: (j - i) * layout.moduleMm });
     i = j;
   }
   return (
@@ -50,6 +53,8 @@ export function Label({ value, size }: { value: string; size: LabelSize & { widt
       data-testid="label"
       data-barcode={value}
       data-module-dots={layout.moduleDots}
+      data-quiet-mm={layout.quietMm.toFixed(2)}
+      data-bar-mm={layout.barHeightMm.toFixed(2)}
       style={{
         width: `${size.widthMm}mm`,
         height: `${size.heightMm}mm`,
@@ -81,19 +86,21 @@ export function Label({ value, size }: { value: string; size: LabelSize & { widt
         data-testid="label-digits"
         style={{ marginTop: `${layout.gapMm}mm`, fontSize: `${layout.textMm}mm`, lineHeight: 1, fontFamily: '"IBM Plex Mono", monospace', letterSpacing: '0.05em', fontVariantNumeric: 'tabular-nums' }}
       >
-        {value}
+        {text}
       </div>
     </div>
   );
 }
 
-function LabelSheet({ labels, size }: { labels: { barcode: string; copies: number }[]; size: LabelSize & { widthMm: number; heightMm: number } }) {
+export function LabelSheet({ labels, size }: { labels: { value: string; text: string; copies: number; barDots?: number | null }[]; size: LabelSize & { widthMm: number; heightMm: number } }) {
   return (
     <div data-testid="label-sheet">
-      {labels.flatMap((l, i) => Array.from({ length: l.copies }, (_, c) => <Label key={`${i}-${c}`} value={l.barcode} size={size} />))}
+      {labels.flatMap((l, i) => Array.from({ length: l.copies }, (_, c) => <Label key={`${i}-${c}`} value={l.value} text={l.text} size={size} barDots={l.barDots ?? null} />))}
     </div>
   );
 }
+/** A printed piece's label: the bars of its value, its code under them. */
+const sheetOf = (labels: { value: string; code: string; copies: number }[]) => labels.map((l) => ({ value: l.value, text: l.code, copies: l.copies }));
 
 const layoutOf = (size: { widthMm: number; heightMm: number }) => ({ format: 'LABEL' as const, receiptWidthMm: 0, label: { widthMm: size.widthMm, heightMm: size.heightMm } });
 
@@ -104,7 +111,7 @@ const layoutOf = (size: { widthMm: number; heightMm: number }) => ({ format: 'LA
 export type LabelRequest = { pieces: { itemId: number; copies: number }[] } | { document: { type: 'PURCHASE' | 'OPENING'; id: number }; copies: number };
 export async function printPieceLabels(request: LabelRequest, source: LabelPrintSource, key: string): Promise<LabelPrintResult & { shown: boolean }> {
   const r = await postOnce<LabelPrintResult>('/labels/print', { ...request, source }, key);
-  const shown = await printDocument({ layout: layoutOf(r.size), content: <LabelSheet labels={r.labels} size={r.size} /> });
+  const shown = await printDocument({ layout: layoutOf(r.size), content: <LabelSheet labels={sheetOf(r.labels)} size={r.size} /> });
   return { ...r, shown };
 }
 
@@ -115,16 +122,16 @@ export async function printPieceLabels(request: LabelRequest, source: LabelPrint
 export interface DraftLabelPrintResult {
   batchId: string;
   size: { widthMm: number; heightMm: number; marginMm: number };
-  labels: { lineId: number; lineNo: number; code: string; barcode: string; copies: number; kind: 'FIRST' | 'REPRINT' }[];
+  labels: { lineId: number; lineNo: number; code: string; barcode: string; value: string; copies: number; kind: 'FIRST' | 'REPRINT' }[];
 }
 export async function printOpeningLineLabel(openingId: number, lineId: number, copies: number, key: string): Promise<DraftLabelPrintResult & { shown: boolean }> {
   const r = await postOnce<DraftLabelPrintResult>(`/openings/${openingId}/lines/${lineId}/label`, { copies }, key);
-  const shown = await printDocument({ layout: layoutOf(r.size), content: <LabelSheet labels={r.labels} size={r.size} /> });
+  const shown = await printDocument({ layout: layoutOf(r.size), content: <LabelSheet labels={sheetOf(r.labels)} size={r.size} /> });
   return { ...r, shown };
 }
 
-/** A sample label (Settings): a fixed 12-digit value no piece has, at the saved size, to calibrate the printer. */
-export const SAMPLE_LABEL_VALUE = '000000000000';
+/** A sample label (Settings): a fixed value no piece has (it reads as J-0: the counter starts at 1001), at the saved size. */
+export const SAMPLE_LABEL_VALUE = '000000';
 export function printSampleLabel(size: { widthMm: number; heightMm: number; marginMm: number }) {
-  return printDocument({ layout: layoutOf(size), content: <LabelSheet labels={[{ barcode: SAMPLE_LABEL_VALUE, copies: 1 }]} size={size} /> });
+  return printDocument({ layout: layoutOf(size), content: <LabelSheet labels={[{ value: SAMPLE_LABEL_VALUE, text: SAMPLE_LABEL_VALUE, copies: 1 }]} size={size} /> });
 }

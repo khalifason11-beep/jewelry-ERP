@@ -455,6 +455,17 @@ neither change history rows nor disable, drop or bypass the triggers, nor grant 
   `OPENING_NEEDS_COMPUTED_PRICES` (a condition or karat correction on FIXED_TAG), `CORRECTION_REASON_REQUIRED`,
   `CONFIRM_PASSWORD_REQUIRED`, `PASSKEY_REQUIRED`, `REAUTH_REQUIRED`.
 
+### LBL-3: barcodes the scanner reads at the first try (no migration)
+
+- **What changes on a label:** the bars carry the piece code's number (`J-1234` → `1234`) instead of the 12-digit
+  barcode; the bars are at least 8 mm high; the quiet zones at least 3 mm; the code is printed under the bars. Labels
+  printed before keep scanning (the POS accepts the 12 digits, `J-1234` and `1234`, in Latin or Arabic-Indic digits).
+- **Check the label size after the update:** the smallest label is now 25.1 × 13 mm with 1 mm margins. A saved size
+  less than 13 mm high is refused when printing (409 `LABEL_TOO_SMALL` with the minimum) until the General Manager
+  sets a taller one in Settings › Piece labels.
+- `POST /api/labels/print` and `POST /api/openings/:id/lines/:lineId/label` answer `value` (what the bars carry) in each
+  label, beside `code` and `barcode`.
+
 ### LBL-2: a piece's label printed before the opening is sealed (migrations 0042–0044)
 
 - **0042** (additive) adds the piece code reserved on each opening line (`opening_lines.reserved_code`,

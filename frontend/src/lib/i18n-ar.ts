@@ -108,7 +108,7 @@ export const AR: Record<string, string> = {
   Pendants: 'تعاليق',
   Sets: 'أطقم',
   // POS
-  'Scan barcode or search by name, code…': 'امسح الباركود أو ابحث بالاسم أو الرمز…',
+  'Scan the barcode, or type the code (e.g. 1234) or a name…': 'امسح الباركود، أو اكتب الرمز (مثل 1234) أو الاسم…',
   'Current sale': 'البيع الحالي',
   'Cart is empty': 'السلة فارغة',
   'Scan or click a piece to add it.': 'امسح أو اضغط على قطعة لإضافتها.',

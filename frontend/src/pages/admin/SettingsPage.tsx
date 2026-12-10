@@ -3,7 +3,7 @@ import { Navigate, useLocation } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ImageUp, Printer, Save, Trash2 } from 'lucide-react';
 import {
-  LABEL_DEFAULT_BARCODE_DIGITS,
+  LABEL_DEFAULT_VALUE_DIGITS,
   LABEL_DEFAULT_MARGIN_MM,
   LABEL_MAX_HEIGHT_MM,
   LABEL_MAX_MARGIN_MM,
@@ -535,7 +535,7 @@ function LabelSizeFields({
   const { t } = useI18n();
   const mm = (n: number) => (Number.isFinite(n) ? n : null);
   const margin = Number.isFinite(size.marginMm) ? size.marginMm : LABEL_DEFAULT_MARGIN_MM;
-  const sample = '6'.repeat(LABEL_DEFAULT_BARCODE_DIGITS);
+  const sample = '6'.repeat(LABEL_DEFAULT_VALUE_DIGITS);
   const layout = size.widthMm != null && size.heightMm != null && Number.isFinite(size.widthMm) && Number.isFinite(size.heightMm) ? labelLayout({ ...size, marginMm: margin }, sample) : null;
   const offStep = [size.widthMm, size.heightMm, size.marginMm].some((v) => v != null && Number.isFinite(v) && !onLabelStep(v));
   return (
@@ -551,7 +551,7 @@ function LabelSizeFields({
       </Field>
       <p className="text-[12.5px] text-ink-600 sm:col-span-3" data-testid="label-min-size">
         {t('Smallest label for the pieces’ barcode: {width} × {height} mm (bars of {dots} printer dots, 0.5 mm steps).', {
-          width: minLabelWidthMm(LABEL_DEFAULT_BARCODE_DIGITS, margin),
+          width: minLabelWidthMm(LABEL_DEFAULT_VALUE_DIGITS, margin),
           height: minLabelHeightMm(margin),
           dots: LABEL_MIN_MODULE_DOTS,
         })}

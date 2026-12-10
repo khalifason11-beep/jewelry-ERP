@@ -112,7 +112,8 @@ async function draftLabels(page, bmPage, bmApi, gm, world, id) {
   check(await eventually(async () => (await bmPage.evaluate(() => window.__prints)) === 1), 'the branch manager prints the line’s label: the print dialog opens once');
   const values = await bmPage.locator('#print-root [data-testid=label]').evaluateAll((els) => els.map((e) => e.getAttribute('data-barcode')));
   const bars = await bmPage.locator('#print-root [data-testid=label] svg').first().getAttribute('data-bars');
-  check(values.length === 2 && values.every((v) => v === target.barcode) && /^\d{12}$/.test(target.barcode) && bars === jsBars(target.barcode), `2 labels of the line's 12-digit barcode ${target.barcode}, jsbarcode's own Code128`);
+  const short = target.code.slice(2);
+  check(values.length === 2 && values.every((v) => v === short) && /^\d{4,8}$/.test(short) && bars === jsBars(short), `2 labels of the line's short value ${short} (LBL-3), jsbarcode's own Code128`);
   check(await eventually(async () => (await bmPage.getByTestId(`opening-line-label-${target.lineNo}`).getAttribute('data-prints')) === '1'), 'the line now shows «طُبع ×1»');
   // A printed line's removal: the warning; cancel keeps it; confirm removes it; its code is listed as a gap.
   const extra = await bmApi.must('POST', `/openings/${id}/lines`, { categoryId: world.openingTypeId, description: 'سيُحذف بعد الطباعة', karat: 21, condition: 'NEW', grossWeightMg: 1_100, netWeightMg: 1_000 }, { idempotent: true });
@@ -422,14 +423,14 @@ async function scanAfterSeal(page, world, gm, printed) {
   section('LBL-2: after the seal, the label printed before it finds exactly that piece');
   const items = (await gm.must('GET', `/inventory/items?branchId=${world.branchId}&origin=OPENING`)).rows;
   const piece = items.find((i) => i.code === printed.code);
-  check(piece && piece.barcode === printed.barcode, `the seal made the piece ${printed.code} with the barcode printed before it`);
+  check(piece && piece.code === printed.code && piece.barcode === printed.barcode, `the seal made the piece ${printed.code} with the code printed before it`);
   const ctx = await BROWSER.newContext({ viewport: { width: 1366, height: 768 }, locale: 'ar' });
   const cpage = await ctx.newPage();
   globalThis.__cPage = cpage;
   await signIn(cpage, BASE, world.cashier);
   await cpage.goto(`${BASE}/pos`);
   await cpage.getByTestId('pos-product').first().waitFor({ timeout: 15_000 });
-  await scan(cpage, printed.barcode);
+  await scan(cpage, printed.code.slice(2));
   const cart = () => cpage.locator('aside ul > li .font-mono').allInnerTexts().then((xs) => xs.map((x) => x.split('·')[0].trim()));
   check(await eventually(async () => (await cart()).join(',') === printed.code), `the cashier scans the label printed before the seal: exactly ${printed.code} is added`);
   await ctx.close();
@@ -460,7 +461,7 @@ async function main() {
   await gm.login(world.gm.username, world.gm.password);
   await gm.reauth(world.gm.password);
   // LBL-2: the label size (before the General Manager registers a passkey below: then a setting needs it too).
-  await gm.must('PUT', '/settings', { changes: { 'print.labelWidthMm': 40, 'print.labelHeightMm': 12 } });
+  await gm.must('PUT', '/settings', { changes: { 'print.labelWidthMm': 40, 'print.labelHeightMm': 14 } });
   const type = await gm.must('POST', '/categories', { nameAr: '[اختبار] خاتم افتتاحي' }, { idempotent: true });
   Object.assign(world, { openingTypeId: type.id, openingTypeAr: type.nameAr });
   const cashierApi = await apiClient(BASE);

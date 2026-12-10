@@ -83,7 +83,7 @@ describe('the label of a draft line (before the seal)', () => {
     const l = await addOpeningLine(ctx, actors.bmKrt, krt, line(2_000));
     expect(await code(printOpeningLineLabel(ctx, actors.bmKrt, krt, l.id, { copies: 1 }))).toBe('LABEL_SIZE_NOT_SET');
     expect(await draftRows(l.id)).toEqual([]);
-    await setSize({ 'print.labelWidthMm': 40, 'print.labelHeightMm': 12 });
+    await setSize({ 'print.labelWidthMm': 40, 'print.labelHeightMm': 14 });
   });
 
   it('who: the branch manager of the branch and the General Manager; the cashier 403; another branch 404; copies 1–20', async () => {
@@ -103,8 +103,8 @@ describe('the label of a draft line (before the seal)', () => {
     const unprinted = await addOpeningLine(ctx, actors.bmKrt, krt, line(2_200, 'never printed here'));
     const [l] = await ctx.db.select().from(t.openingLines).where(eq(t.openingLines.openingId, krt)).orderBy(asc(t.openingLines.lineNo)).limit(1);
     const first = await printOpeningLineLabel(ctx, actors.bmKrt, krt, l.id, { copies: 3 }, { at: new Date('2026-11-14T10:00:00Z') });
-    expect(first.size).toEqual({ widthMm: 40, heightMm: 12, marginMm: 1 });
-    expect(first.labels).toEqual([{ lineId: l.id, lineNo: l.lineNo, code: l.reservedCode, barcode: l.reservedBarcode, copies: 3, kind: 'FIRST' }]);
+    expect(first.size).toEqual({ widthMm: 40, heightMm: 14, marginMm: 1 });
+    expect(first.labels).toEqual([{ lineId: l.id, lineNo: l.lineNo, code: l.reservedCode, barcode: l.reservedBarcode, value: l.reservedCode!.slice(2), copies: 3, kind: 'FIRST' }]);
     expect(l.reservedBarcode).toMatch(/^\d{12}$/);
     const again = await printOpeningLineLabel(ctx, actors.bmKrt, krt, l.id, { copies: 20 }, { at: new Date('2026-11-14T10:05:00Z') });
     expect(again.labels[0].kind).toBe('REPRINT');

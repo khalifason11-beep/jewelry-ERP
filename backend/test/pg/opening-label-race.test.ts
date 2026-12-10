@@ -63,7 +63,7 @@ beforeAll(async () => {
   await ctx.db.insert(t.webauthnCredentials).values({ userId: u.id, credentialId: randomUUID(), publicKey: 'test-key', nickname: 'Test key', uvAtRegistration: true });
   type = await createCategory(ctx, gm, { nameAr: '[اختبار] سباق الملصق', name: '[Test] Label race' });
   k = (await ctx.settings.get()).inventory.allowedKarats[0];
-  await ctx.db.transaction((tx) => ctx.settings.apply(tx, { 'print.labelWidthMm': 40, 'print.labelHeightMm': 12 }, { actor: { id: gm.userId, username: 'general.manager' } }));
+  await ctx.db.transaction((tx) => ctx.settings.apply(tx, { 'print.labelWidthMm': 40, 'print.labelHeightMm': 14 }, { actor: { id: gm.userId, username: 'general.manager' } }));
 }, 120_000);
 afterAll(async () => handle?.close());
 

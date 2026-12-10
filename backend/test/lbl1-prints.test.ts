@@ -59,14 +59,14 @@ describe('printing labels', () => {
     const p = pieces.KRT[0];
     expect(await code(printLabels(ctx, actors.bmKrt, { pieces: [{ itemId: p.id, copies: 1 }], source: 'PIECE' }))).toBe('LABEL_SIZE_NOT_SET');
     expect(await rowsOf(p.id)).toEqual([]);
-    await setSize({ 'print.labelWidthMm': 40, 'print.labelHeightMm': 12 });
+    await setSize({ 'print.labelWidthMm': 40, 'print.labelHeightMm': 14 });
   });
 
   it('the branch manager prints a piece of the branch: the barcode and the size handed out, FIRST recorded, then REPRINT', async () => {
     const p = pieces.KRT[0];
     const r = await printLabels(ctx, actors.bmKrt, { pieces: [{ itemId: p.id, copies: 3 }], source: 'PIECE' });
-    expect(r.size).toEqual({ widthMm: 40, heightMm: 12, marginMm: 1 });
-    expect(r.labels).toEqual([{ itemId: p.id, code: p.code, barcode: p.barcode, copies: 3, kind: 'FIRST' }]);
+    expect(r.size).toEqual({ widthMm: 40, heightMm: 14, marginMm: 1 });
+    expect(r.labels).toEqual([{ itemId: p.id, code: p.code, barcode: p.barcode, value: p.code.slice(2), copies: 3, kind: 'FIRST' }]);
     expect(p.barcode).toMatch(/^\d{12}$/);
     const again = await printLabels(ctx, actors.gm, { pieces: [{ itemId: p.id, copies: 1 }], source: 'STOCK_LIST' });
     expect(again.labels[0].kind).toBe('REPRINT');
@@ -107,17 +107,18 @@ describe('printing labels', () => {
   });
 
   it('a barcode that does not fit the label is refused (409 LABEL_TOO_SMALL with the minimum); nothing recorded', async () => {
-    // A 13-digit barcode (the piece numbers after 999,999) needs 37.8 mm with 1 mm margins: copy a piece as the fixture.
-    await setSize({ 'print.labelWidthMm': 33 });
+    // LBL-3: the bars carry the code's number; J-1000001 (after 999,999) is 7 digits and needs 30.6 mm with 1 mm
+    // margins: copy a piece as the fixture. 28 mm holds the 6 digits the size rule plans for at least.
+    await setSize({ 'print.labelWidthMm': 28 });
     const [src] = await ctx.db.select().from(t.jewelryItems).where(eq(t.jewelryItems.id, pieces.KRT[4].id));
     const { id: _id, code: _c, barcode: _b, ...rest } = src;
     const [long] = await ctx.db.insert(t.jewelryItems).values({ ...rest, code: 'J-1000001', barcode: '6281001000001' }).returning();
     const e = await printLabels(ctx, actors.bmKrt, { pieces: [{ itemId: long.id, copies: 1 }], source: 'PIECE' }).catch((x) => x);
     expect(e.code).toBe('LABEL_TOO_SMALL');
-    expect(e.details).toMatchObject({ minWidthMm: 37.8, code: 'J-1000001' });
+    expect(e.details).toMatchObject({ minWidthMm: 30.6, code: 'J-1000001' });
     expect(await rowsOf(long.id)).toEqual([]);
-    // Now the settings rule sees the longer barcode in stock too.
-    expect(await code(setSize({ 'print.labelWidthMm': 35 }))).toBe('LABEL_TOO_SMALL');
+    // Now the settings rule sees the longer value in stock too.
+    expect(await code(setSize({ 'print.labelWidthMm': 29 }))).toBe('LABEL_TOO_SMALL');
     await setSize({ 'print.labelWidthMm': 40 });
     expect(await code(printLabels(ctx, actors.bmKrt, { pieces: [{ itemId: long.id, copies: 1 }], source: 'PIECE' }))).toBe('OK');
   });
