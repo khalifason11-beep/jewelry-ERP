@@ -98,7 +98,9 @@ Permission codes are given in `code` form; the full catalogue and the grants of 
   Every print is recorded (first or reprint), shown on the piece page and in the report "Label prints".
 - **Barcodes the scanner reads at the first try** (LBL-3): a label's bars carry the code's number (`1234` for
   `J-1234`), at least 8 mm high with 3 mm quiet zones, the code under them. The POS reads a scan or a typed code in
-  Latin or Arabic-Indic digits, and old 12-digit labels too; the search box keeps the focus.
+  Latin or Arabic-Indic digits, and old 12-digit labels too; the search box keeps the focus. Two label templates (the
+  piece tag and the box label, each sized in Settings), the narrowest bar chosen by the owner, and a barcode quality
+  test sheet (Settings › Piece labels).
 - **Labels before the opening's seal** (LBL-2, `opening.enter`): every opening line gets its piece code when it is
   added (entry order; an imported file one block); «طباعة الملصق» on each draft line (1–20 copies, the same label). The
   print is recorded and, at the seal, moved to the piece's history. A printed line is removed only after the Arabic

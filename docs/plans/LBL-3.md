@@ -1,6 +1,6 @@
 # LBL-3: barcodes the scanner reads at the first try (short value, bigger bars, two label templates, a test sheet)
 
-Status: **approved by the owner on 2026-12-10** («موافق اعتمد الرقم القصير و نفذ الخطة»). The owner's problem: the
+Status: **approved by the owner on 2026-12-10** («موافق اعتمد الرقم القصير و نفذ الخطة»); **built** (D-lbl3-1…5 in `docs/decisions.md`, acceptance `docs/acceptance/LBL-3.md`). The other plan questions (label size, the text under the bars, the manual entry) were not answered: the recommended defaults were built (the code under the bars; the same search box for a typed code). The owner's problem: the
 SuperLead 1600 (CCD, LED, keyboard HID) reads large box barcodes easily but fails, or needs many tries, on the gold
 pieces' labels. These are small, with thin, close bars, and the label curves around the piece. No business rule
 changes.
