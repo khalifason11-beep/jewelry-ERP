@@ -20,11 +20,11 @@ import { requirePerm } from '../../authz';
 import { writeAudit } from '../../core/audit';
 import { AppError, badRequest, notFound } from '../../core/errors';
 import type { TxIdempotency } from '../../core/idempotency';
-import { assertLabelFits, labelSizeOf } from '../labels/service';
+import { assertLabelFits, labelSizeOf, type LabelTemplate } from '../labels/service';
 import { assertSeesOpening, lockDraft } from './service';
 
 /** `POST /openings/:id/lines/:lineId/label`: the label of one draft line (copies 1–20), recorded. */
-export async function printOpeningLineLabel(ctx: Ctx, actor: Actor, openingId: number, lineId: number, input: { copies: number }, opts: { idem?: TxIdempotency; at?: Date } = {}) {
+export async function printOpeningLineLabel(ctx: Ctx, actor: Actor, openingId: number, lineId: number, input: { copies: number; template?: LabelTemplate }, opts: { idem?: TxIdempotency; at?: Date } = {}) {
   requirePerm(actor, 'opening.enter');
   await assertSeesOpening(ctx.db, actor, openingId);
   if (!Number.isInteger(input.copies) || input.copies < 1 || input.copies > LABEL_MAX_COPIES_ONE) throw badRequest('Copies: a whole number from 1 to {max}', { max: LABEL_MAX_COPIES_ONE });
@@ -36,7 +36,8 @@ export async function printOpeningLineLabel(ctx: Ctx, actor: Actor, openingId: n
     const [line] = await tx.select().from(t.openingLines).where(and(eq(t.openingLines.id, lineId), eq(t.openingLines.openingId, openingId)));
     if (!line) throw notFound('Opening line');
     if (!line.reservedCode || !line.reservedBarcode) throw new AppError(409, 'OPENING_CODES_MISSING', '{n} line(s) of the opening have no piece code: nothing was sealed', { n: 1 });
-    const size = labelSizeOf(print);
+    const template = input.template ?? 'TAG';
+    const size = labelSizeOf(print, template);
     const value = labelValue(line.reservedCode, line.reservedBarcode);
     assertLabelFits(size, value, line.reservedCode);
     const [earlier] = await tx.select({ id: t.openingLabelPrints.id }).from(t.openingLabelPrints).where(eq(t.openingLabelPrints.code, line.reservedCode)).orderBy(desc(t.openingLabelPrints.id)).limit(1);
@@ -65,9 +66,9 @@ export async function printOpeningLineLabel(ctx: Ctx, actor: Actor, openingId: n
       at,
       key: 'Labels printed: {n} piece(s), {copies} label(s), {reprints} reprint(s)',
       params: { n: 1, copies: input.copies, reprints: kind === 'REPRINT' ? 1 : 0 },
-      metadata: { source: 'OPENING_DRAFT', openingId, pieces: [{ code: line.reservedCode, lineNo: line.lineNo, copies: input.copies, kind }] },
+      metadata: { source: 'OPENING_DRAFT', template, openingId, pieces: [{ code: line.reservedCode, lineNo: line.lineNo, copies: input.copies, kind }] },
     });
-    const result = { batchId, size, labels: [{ lineId: line.id, lineNo: line.lineNo, code: line.reservedCode, barcode: line.reservedBarcode, value, copies: input.copies, kind }] };
+    const result = { batchId, template, size, labels: [{ lineId: line.id, lineNo: line.lineNo, code: line.reservedCode, barcode: line.reservedBarcode, value, copies: input.copies, kind }] };
     await opts.idem?.complete(tx, result);
     return result;
   });

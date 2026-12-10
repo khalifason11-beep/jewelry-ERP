@@ -5,7 +5,7 @@
 // code under them. Nothing else: no price, weight, karat or shop name. Pure black on white, crisp edges.
 
 import JsBarcode from 'jsbarcode';
-import { labelLayout, type LabelPrintSource, type LabelSize } from '@jerp/shared';
+import { LABEL_DOT_MM, LABEL_MAX_MODULE_DOTS, LABEL_MIN_MODULE_DOTS, labelLayout, type LabelPrintSource, type LabelSize } from '@jerp/shared';
 import { postOnce } from '../lib/api';
 import { printDocument } from '../lib/print';
 
@@ -18,9 +18,14 @@ export interface PrintedLabel {
   copies: number;
   kind: 'FIRST' | 'REPRINT';
 }
+/** LBL-3 (D-lbl3-3): the piece tag or the box label. */
+export type LabelTemplate = 'TAG' | 'BOX';
+/** The size the server answers, with the bar width the General Manager fixed (null = the widest that fits). */
+export type PrintSize = { widthMm: number; heightMm: number; marginMm: number; barDots: number | null };
 export interface LabelPrintResult {
   batchId: string;
-  size: { widthMm: number; heightMm: number; marginMm: number };
+  template: LabelTemplate;
+  size: PrintSize;
   labels: PrintedLabel[];
 }
 
@@ -99,8 +104,8 @@ export function LabelSheet({ labels, size }: { labels: { value: string; text: st
     </div>
   );
 }
-/** A printed piece's label: the bars of its value, its code under them. */
-const sheetOf = (labels: { value: string; code: string; copies: number }[]) => labels.map((l) => ({ value: l.value, text: l.code, copies: l.copies }));
+/** A printed piece's label: the bars of its value at the size's bar width, its code under them. */
+const sheetOf = (labels: { value: string; code: string; copies: number }[], size: PrintSize) => labels.map((l) => ({ value: l.value, text: l.code, copies: l.copies, barDots: size.barDots }));
 
 const layoutOf = (size: { widthMm: number; heightMm: number }) => ({ format: 'LABEL' as const, receiptWidthMm: 0, label: { widthMm: size.widthMm, heightMm: size.heightMm } });
 
@@ -109,9 +114,9 @@ const layoutOf = (size: { widthMm: number; heightMm: number }) => ({ format: 'LA
  * reprint), then print them. Throws the server's refusal (shown by the caller); resolves to what was recorded.
  */
 export type LabelRequest = { pieces: { itemId: number; copies: number }[] } | { document: { type: 'PURCHASE' | 'OPENING'; id: number }; copies: number };
-export async function printPieceLabels(request: LabelRequest, source: LabelPrintSource, key: string): Promise<LabelPrintResult & { shown: boolean }> {
-  const r = await postOnce<LabelPrintResult>('/labels/print', { ...request, source }, key);
-  const shown = await printDocument({ layout: layoutOf(r.size), content: <LabelSheet labels={sheetOf(r.labels)} size={r.size} /> });
+export async function printPieceLabels(request: LabelRequest, source: LabelPrintSource, key: string, template: LabelTemplate = 'TAG'): Promise<LabelPrintResult & { shown: boolean }> {
+  const r = await postOnce<LabelPrintResult>('/labels/print', { ...request, source, template }, key);
+  const shown = await printDocument({ layout: layoutOf(r.size), content: <LabelSheet labels={sheetOf(r.labels, r.size)} size={r.size} /> });
   return { ...r, shown };
 }
 
@@ -121,17 +126,35 @@ export async function printPieceLabels(request: LabelRequest, source: LabelPrint
  */
 export interface DraftLabelPrintResult {
   batchId: string;
-  size: { widthMm: number; heightMm: number; marginMm: number };
+  template: LabelTemplate;
+  size: PrintSize;
   labels: { lineId: number; lineNo: number; code: string; barcode: string; value: string; copies: number; kind: 'FIRST' | 'REPRINT' }[];
 }
-export async function printOpeningLineLabel(openingId: number, lineId: number, copies: number, key: string): Promise<DraftLabelPrintResult & { shown: boolean }> {
-  const r = await postOnce<DraftLabelPrintResult>(`/openings/${openingId}/lines/${lineId}/label`, { copies }, key);
-  const shown = await printDocument({ layout: layoutOf(r.size), content: <LabelSheet labels={sheetOf(r.labels)} size={r.size} /> });
+export async function printOpeningLineLabel(openingId: number, lineId: number, copies: number, key: string, template: LabelTemplate = 'TAG'): Promise<DraftLabelPrintResult & { shown: boolean }> {
+  const r = await postOnce<DraftLabelPrintResult>(`/openings/${openingId}/lines/${lineId}/label`, { copies, template }, key);
+  const shown = await printDocument({ layout: layoutOf(r.size), content: <LabelSheet labels={sheetOf(r.labels, r.size)} size={r.size} /> });
   return { ...r, shown };
 }
 
 /** A sample label (Settings): a fixed value no piece has (it reads as J-0: the counter starts at 1001), at the saved size. */
 export const SAMPLE_LABEL_VALUE = '000000';
-export function printSampleLabel(size: { widthMm: number; heightMm: number; marginMm: number }) {
-  return printDocument({ layout: layoutOf(size), content: <LabelSheet labels={[{ value: SAMPLE_LABEL_VALUE, text: SAMPLE_LABEL_VALUE, copies: 1 }]} size={size} /> });
+export function printSampleLabel(size: { widthMm: number; heightMm: number; marginMm: number; barDots?: number | null }) {
+  return printDocument({ layout: layoutOf(size), content: <LabelSheet labels={[{ value: SAMPLE_LABEL_VALUE, text: SAMPLE_LABEL_VALUE, copies: 1, barDots: size.barDots ?? null }]} size={size} /> });
+}
+
+/**
+ * LBL-3 (D-lbl3-4): the barcode quality test sheet: the same value at the saved piece-tag size with bars of 2, 3 and 4
+ * printer dots (only those that fit), one label each, each named by its setting under the bars ("2 dots 0.25 mm"). The
+ * owner scans each with the shop's scanner and keeps the best as `print.labelBarDots`. The value reads as J-0 at the
+ * POS (never a piece), so a good read shows «لا توجد قطعة بهذا الرمز: 000000».
+ */
+export function testSheetVariants(size: { widthMm: number; heightMm: number; marginMm: number }) {
+  const out: { value: string; text: string; copies: number; barDots: number }[] = [];
+  for (let dots = LABEL_MIN_MODULE_DOTS; dots <= LABEL_MAX_MODULE_DOTS; dots++) {
+    if (labelLayout(size, SAMPLE_LABEL_VALUE, dots).ok) out.push({ value: SAMPLE_LABEL_VALUE, text: `${dots} dots ${(dots * LABEL_DOT_MM).toFixed(2)} mm`, copies: 1, barDots: dots });
+  }
+  return out;
+}
+export function printTestSheet(size: { widthMm: number; heightMm: number; marginMm: number }) {
+  return printDocument({ layout: layoutOf(size), content: <LabelSheet labels={testSheetVariants(size)} size={size} /> });
 }

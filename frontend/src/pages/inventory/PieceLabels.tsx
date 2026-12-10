@@ -12,8 +12,8 @@ import { dateTime } from '../../lib/format';
 import { useActionKeys } from '../../lib/idempotency';
 import { useI18n } from '../../lib/i18n';
 import { useToast } from '../../lib/toast';
-import { printOpeningLineLabel, printPieceLabels } from '../../print/labels';
-import { Badge, Button, Card, CardHeader, Dialog, Field, IntegerInput } from '../../components/ui';
+import { printOpeningLineLabel, printPieceLabels, type LabelTemplate } from '../../print/labels';
+import { Badge, Button, Card, CardHeader, Dialog, Field, IntegerInput, Select } from '../../components/ui';
 
 export interface LabelPrintRow {
   id: number;
@@ -57,6 +57,7 @@ export function PrintLabelsButton({
   const keys = useActionKeys();
   const [open, setOpen] = useState(false);
   const [copiesText, setCopiesText] = useState('');
+  const [template, setTemplate] = useState<LabelTemplate>('TAG');
   const [busy, setBusy] = useState(false);
   const count = document ? document.count : pieces.length;
   const max = count === 1 ? LABEL_MAX_COPIES_ONE : LABEL_MAX_COPIES_BATCH;
@@ -68,7 +69,7 @@ export function PrintLabelsButton({
     setBusy(true);
     try {
       const request = document ? { document: { type: document.type, id: document.id }, copies: copies! } : { pieces: pieces.map((p) => ({ itemId: p.id, copies: copies! })) };
-      const r = await printPieceLabels(request, source, keys.for(scope));
+      const r = await printPieceLabels(request, source, keys.for(scope), template);
       keys.rotate(scope);
       const reprints = r.labels.filter((l) => l.kind === 'REPRINT').length;
       toast.success(t('{n} label(s) sent to the printer', { n: r.labels.reduce((s, l) => s + l.copies, 0) }), reprints ? t('{n} piece(s) already had a label: recorded as a reprint.', { n: reprints }) : undefined);
@@ -104,6 +105,9 @@ export function PrintLabelsButton({
         <Field label={count === 1 ? t('Copies') : t('Copies of each piece')} hint={t('Empty: 1. At most {max}.', { max })}>
           <IntegerInput value={copiesText} onValueChange={setCopiesText} min={1} max={max} placeholder="1" data-testid="label-copies" />
         </Field>
+        <div className="mt-3">
+          <TemplateField value={template} onChange={setTemplate} />
+        </div>
       </Dialog>
     </>
   );
@@ -120,6 +124,7 @@ export function DraftLineLabel({ openingId, line }: { openingId: number; line: {
   const keys = useActionKeys();
   const [open, setOpen] = useState(false);
   const [copiesText, setCopiesText] = useState('');
+  const [template, setTemplate] = useState<LabelTemplate>('TAG');
   const [busy, setBusy] = useState(false);
   const copies = copiesText === '' ? 1 : parseIntegerInput(copiesText);
   const copiesOk = copies != null && copies >= 1 && copies <= LABEL_MAX_COPIES_ONE;
@@ -128,7 +133,7 @@ export function DraftLineLabel({ openingId, line }: { openingId: number; line: {
     if (!copiesOk) return;
     setBusy(true);
     try {
-      const r = await printOpeningLineLabel(openingId, line.id, copies!, keys.for(scope));
+      const r = await printOpeningLineLabel(openingId, line.id, copies!, keys.for(scope), template);
       keys.rotate(scope);
       toast.success(t('{n} label(s) sent to the printer', { n: r.labels[0].copies }), r.labels[0].kind === 'REPRINT' ? t('This line already had a label: recorded as a reprint.') : undefined);
       setOpen(false);
@@ -172,8 +177,24 @@ export function DraftLineLabel({ openingId, line }: { openingId: number; line: {
         <Field label={t('Copies')} hint={t('Empty: 1. At most {max}.', { max: LABEL_MAX_COPIES_ONE })}>
           <IntegerInput value={copiesText} onValueChange={setCopiesText} min={1} max={LABEL_MAX_COPIES_ONE} placeholder="1" data-testid="label-copies" />
         </Field>
+        <div className="mt-3">
+          <TemplateField value={template} onChange={setTemplate} />
+        </div>
       </Dialog>
     </span>
+  );
+}
+
+/** LBL-3 (D-lbl3-3): which label: the piece tag (the default) or the box label (refused until its size is set). */
+function TemplateField({ value, onChange }: { value: LabelTemplate; onChange: (v: LabelTemplate) => void }) {
+  const { t } = useI18n();
+  return (
+    <Field label={t('Label')}>
+      <Select value={value} onChange={(e) => onChange(e.target.value as LabelTemplate)} data-testid="label-template">
+        <option value="TAG">{t('Piece tag')}</option>
+        <option value="BOX">{t('Box label')}</option>
+      </Select>
+    </Field>
   );
 }
 

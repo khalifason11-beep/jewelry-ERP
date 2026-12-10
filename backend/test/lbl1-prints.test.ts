@@ -65,7 +65,7 @@ describe('printing labels', () => {
   it('the branch manager prints a piece of the branch: the barcode and the size handed out, FIRST recorded, then REPRINT', async () => {
     const p = pieces.KRT[0];
     const r = await printLabels(ctx, actors.bmKrt, { pieces: [{ itemId: p.id, copies: 3 }], source: 'PIECE' });
-    expect(r.size).toEqual({ widthMm: 40, heightMm: 14, marginMm: 1 });
+    expect(r.size).toEqual({ widthMm: 40, heightMm: 14, marginMm: 1, barDots: null });
     expect(r.labels).toEqual([{ itemId: p.id, code: p.code, barcode: p.barcode, value: p.code.slice(2), copies: 3, kind: 'FIRST' }]);
     expect(p.barcode).toMatch(/^\d{12}$/);
     const again = await printLabels(ctx, actors.gm, { pieces: [{ itemId: p.id, copies: 1 }], source: 'STOCK_LIST' });

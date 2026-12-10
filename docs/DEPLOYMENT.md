@@ -465,6 +465,15 @@ neither change history rows nor disable, drop or bypass the triggers, nor grant 
   sets a taller one in Settings › Piece labels.
 - `POST /api/labels/print` and `POST /api/openings/:id/lines/:lineId/label` answer `value` (what the bars carry) in each
   label, beside `code` and `barcode`.
+- **New settings** (General Manager, Settings › Piece labels; audited like every setting):
+  - `print.boxLabelWidthMm`, `print.boxLabelHeightMm`: the box label's size (empty until set; same limits, 0.5 mm steps
+    and minimum as the piece tag).
+  - `print.labelBarDots`: the narrowest bar in printer dots, 2–4, or empty for the widest that fits; both sizes must
+    hold it (409 `LABEL_TOO_SMALL` otherwise).
+- Both print routes take `template` (`TAG`, the default, or `BOX`; `BOX` before its size is set: 409
+  `LABEL_SIZE_NOT_SET`) and answer `template` and `size.barDots`.
+- «اختبار جودة الباركود» (Settings › Piece labels) prints the test value `000000` with each bar width that fits the
+  tag, each named; nothing is recorded (no piece).
 
 ### LBL-2: a piece's label printed before the opening is sealed (migrations 0042–0044)
 

@@ -1163,6 +1163,18 @@ async function main() {
     await confirmIfAsked(page, GM.password);
     await waitFor(async () => (await printSettings()).labelWidthMm === 40, 'the label size', 15_000);
     check((await printSettings()).labelHeightMm === 14, 'LBL-1: the General Manager saves the label size 40 × 14 mm (Settings › Piece labels)');
+    // LBL-3 (D-lbl3-3, D-lbl3-4): the box label and the bar width are empty on a new installation; the box size follows
+    // the same rule; the test sheet is offered once the piece tag's size is saved.
+    const ps1 = await printSettings();
+    check(ps1.boxLabelWidthMm === null && ps1.boxLabelHeightMm === null && ps1.labelBarDots === null, 'LBL-3: the box label size and the bar width are empty on a new installation (bars: the widest that fits)');
+    const boxSmall = await apiSend(page, 'PUT', '/api/settings', { changes: { 'print.boxLabelWidthMm': 20, 'print.boxLabelHeightMm': 25 } });
+    const boxSaved = await apiSend(page, 'PUT', '/api/settings', { changes: { 'print.boxLabelWidthMm': 48, 'print.boxLabelHeightMm': 25 } });
+    check(boxSmall.status === 409 && boxSmall.body?.error?.code === 'LABEL_TOO_SMALL' && boxSaved.status === 200, `LBL-3: a box label of 20 mm is refused (409 LABEL_TOO_SMALL); 48 × 25 mm is saved (${boxSaved.status})`);
+    const tooWideBars = await apiSend(page, 'PUT', '/api/settings', { changes: { 'print.labelBarDots': 4 } });
+    check(tooWideBars.status === 409 && (await printSettings()).labelBarDots === null, 'LBL-3: bars of 4 dots do not fit the 40 mm tag: refused (409), the bar width stays automatic');
+    await page.reload();
+    await page.getByTestId('label-test-sheet').waitFor({ timeout: 15_000 });
+    check(!(await page.getByTestId('label-test-sheet').isDisabled()) && (await page.getByTestId('label-bar-dots').count()) === 1, 'LBL-3 (screen): Settings › Piece labels offers «اختبار جودة الباركود» and the narrowest-bar choice');
     await signOut(page);
     const PRICE_REASON = 'خصم متفق عليه مع العميل (REH-1)';
     await signIn(page, origin, CASHIER.username, CASHIER.password);

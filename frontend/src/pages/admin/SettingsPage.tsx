@@ -8,6 +8,7 @@ import {
   LABEL_MAX_HEIGHT_MM,
   LABEL_MAX_MARGIN_MM,
   LABEL_MAX_WIDTH_MM,
+  LABEL_DOT_MM,
   LABEL_MIN_MODULE_DOTS,
   PAYMENT_METHODS,
   SETTING_KEYS,
@@ -32,7 +33,7 @@ import { useI18n } from '../../lib/i18n';
 import { useToast } from '../../lib/toast';
 import { printDocument } from '../../lib/print';
 import { CalibrationPrint } from '../../print/documents';
-import { printSampleLabel } from '../../print/labels';
+import { printSampleLabel, printTestSheet } from '../../print/labels';
 import { errorText as apiErrorText } from '../../lib/api';
 import { Alert, Button, Card, CardHeader, DecimalInput, ErrorState, Field, Input, IntegerInput, MoneyInput, PageHeader, Select, SkeletonRows, Textarea } from '../../components/ui';
 
@@ -402,13 +403,26 @@ function SettingsForm() {
                   disabled={s.data?.settings.print.labelWidthMm == null || s.data?.settings.print.labelHeightMm == null}
                   onClick={() => {
                     const p = s.data!.settings.print;
-                    void printSampleLabel({ widthMm: p.labelWidthMm!, heightMm: p.labelHeightMm!, marginMm: p.labelMarginMm });
+                    void printSampleLabel({ widthMm: p.labelWidthMm!, heightMm: p.labelHeightMm!, marginMm: p.labelMarginMm, barDots: p.labelBarDots });
                   }}
                   data-testid="label-sample"
                 >
                   {t('Print a sample label')}
                 </Button>
-                {saveBtn(['print.labelWidthMm', 'print.labelHeightMm', 'print.labelMarginMm'], 'save-labels')}
+                {/* LBL-3 (D-lbl3-4): the same value with bars of 2, 3 and 4 dots, each named, to try with the scanner. */}
+                <Button
+                  size="sm"
+                  icon={<Printer className="size-4" />}
+                  disabled={s.data?.settings.print.labelWidthMm == null || s.data?.settings.print.labelHeightMm == null}
+                  onClick={() => {
+                    const p = s.data!.settings.print;
+                    void printTestSheet({ widthMm: p.labelWidthMm!, heightMm: p.labelHeightMm!, marginMm: p.labelMarginMm });
+                  }}
+                  data-testid="label-test-sheet"
+                >
+                  {t('Barcode quality test')}
+                </Button>
+                {saveBtn(['print.labelWidthMm', 'print.labelHeightMm', 'print.labelMarginMm', 'print.boxLabelWidthMm', 'print.boxLabelHeightMm', 'print.labelBarDots'], 'save-labels')}
               </>
             }
           />
@@ -417,6 +431,31 @@ function SettingsForm() {
             field={(key, value, onChange) => numberInput(value ?? Number.NaN, onChange, { min: key === 'margin' ? 0 : key === 'width' ? 10 : 5, max: key === 'margin' ? LABEL_MAX_MARGIN_MM : key === 'width' ? LABEL_MAX_WIDTH_MM : LABEL_MAX_HEIGHT_MM, decimals: 1, unit: t('mm') })}
             onChange={(patch) => set('print', patch)}
           />
+          {/* LBL-3 (D-lbl3-3, D-lbl3-4): the box label (the second template) and the bar width chosen with the test sheet. */}
+          <div className="grid gap-3 border-t border-line p-5 sm:grid-cols-3">
+            <Field label={t('Box label width')} hint={t('Empty: no box label.')}>
+              <span className="block" data-testid="box-label-width">
+                {numberInput(draft.print.boxLabelWidthMm ?? Number.NaN, (n) => set('print', { boxLabelWidthMm: Number.isFinite(n) ? n : null }), { min: 10, max: LABEL_MAX_WIDTH_MM, decimals: 1, unit: t('mm') })}
+              </span>
+            </Field>
+            <Field label={t('Box label height')}>
+              <span className="block" data-testid="box-label-height">
+                {numberInput(draft.print.boxLabelHeightMm ?? Number.NaN, (n) => set('print', { boxLabelHeightMm: Number.isFinite(n) ? n : null }), { min: 5, max: LABEL_MAX_HEIGHT_MM, decimals: 1, unit: t('mm') })}
+              </span>
+            </Field>
+            <Field label={t('Narrowest bar')} hint={t('Choose it with the barcode quality test.')}>
+              <Select
+                value={draft.print.labelBarDots ?? ''}
+                onChange={(e) => set('print', { labelBarDots: e.target.value ? Number(e.target.value) : null })}
+                data-testid="label-bar-dots"
+              >
+                <option value="">{t('Automatic: the widest that fits')}</option>
+                {[2, 3, 4].map((d) => (
+                  <option key={d} value={d}>{t('{n} printer dots ({mm} mm)', { n: d, mm: (d * LABEL_DOT_MM).toFixed(2) })}</option>
+                ))}
+              </Select>
+            </Field>
+          </div>
         </Card>
         </div>
 

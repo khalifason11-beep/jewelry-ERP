@@ -103,7 +103,7 @@ describe('the label of a draft line (before the seal)', () => {
     const unprinted = await addOpeningLine(ctx, actors.bmKrt, krt, line(2_200, 'never printed here'));
     const [l] = await ctx.db.select().from(t.openingLines).where(eq(t.openingLines.openingId, krt)).orderBy(asc(t.openingLines.lineNo)).limit(1);
     const first = await printOpeningLineLabel(ctx, actors.bmKrt, krt, l.id, { copies: 3 }, { at: new Date('2026-11-14T10:00:00Z') });
-    expect(first.size).toEqual({ widthMm: 40, heightMm: 14, marginMm: 1 });
+    expect(first.size).toEqual({ widthMm: 40, heightMm: 14, marginMm: 1, barDots: null });
     expect(first.labels).toEqual([{ lineId: l.id, lineNo: l.lineNo, code: l.reservedCode, barcode: l.reservedBarcode, value: l.reservedCode!.slice(2), copies: 3, kind: 'FIRST' }]);
     expect(l.reservedBarcode).toMatch(/^\d{12}$/);
     const again = await printOpeningLineLabel(ctx, actors.bmKrt, krt, l.id, { copies: 20 }, { at: new Date('2026-11-14T10:05:00Z') });
@@ -115,8 +115,8 @@ describe('the label of a draft line (before the seal)', () => {
     ]);
     const audits = await ctx.db.select().from(t.auditLogs).where(and(eq(t.auditLogs.action, 'LABELS_PRINTED'), sql`${t.auditLogs.entityId} IN (${first.batchId}, ${again.batchId})`)).orderBy(asc(t.auditLogs.id));
     expect(audits.map((a) => a.metadata)).toEqual([
-      { source: 'OPENING_DRAFT', openingId: krt, pieces: [{ code: l.reservedCode, lineNo: l.lineNo, copies: 3, kind: 'FIRST' }] },
-      { source: 'OPENING_DRAFT', openingId: krt, pieces: [{ code: l.reservedCode, lineNo: l.lineNo, copies: 20, kind: 'REPRINT' }] },
+      { source: 'OPENING_DRAFT', template: 'TAG', openingId: krt, pieces: [{ code: l.reservedCode, lineNo: l.lineNo, copies: 3, kind: 'FIRST' }] },
+      { source: 'OPENING_DRAFT', template: 'TAG', openingId: krt, pieces: [{ code: l.reservedCode, lineNo: l.lineNo, copies: 20, kind: 'REPRINT' }] },
     ]);
     // The review: two prints on the line, the last one's time; one line of the draft printed (the seal is not refused
     // for the others, owner Q5).

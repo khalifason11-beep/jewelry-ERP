@@ -12,6 +12,9 @@
 //     quiet zones of at least 3 mm, the piece's code under them; the history shows the first print, a second print is a
 //     reprint; the value printed, scanned at the POS, adds exactly that piece; the cashier has no print button; the
 //     General Manager prints a sample label at the saved size.
+//   * LBL-3 (D-lbl3-3, D-lbl3-4): the barcode quality test sheet prints the same value with bars of 2 and 3 dots (4 do
+//     not fit 40 mm), each named under its bars; the box label (once its size is set) prints at its own size; the bar
+//     width chosen in Settings is the one printed.
 //   * LBL-3 (D-lbl3-5): the scan of a short value, of the same value in Arabic-Indic digits (an Arabic keyboard), of
 //     the code typed with «ت» for J, and of an old 12-digit label: each adds exactly its piece; the box keeps the focus.
 //   * Batches (D-lbl1-5): two pieces ticked in the stock list print one label each; the supplier order's "Print labels
@@ -191,6 +194,43 @@ async function sample(browser) {
   await ctx.close();
 }
 
+async function templates(browser, world, gm, piece) {
+  section('LBL-3: the barcode quality test sheet; the box label; the bar width chosen');
+  const ctx = await browser.newContext({ viewport: { width: 1366, height: 768 }, locale: 'ar' });
+  await ctx.addInitScript(printStub);
+  const page = await ctx.newPage();
+  globalThis.__page = page;
+  await signIn(page, BASE, PEOPLE.gm);
+  await page.goto(`${BASE}/settings`);
+  await page.getByTestId('label-test-sheet').click({ timeout: 15_000 });
+  check(await eventually(async () => (await page.evaluate(() => window.__prints)) === 1), 'the test sheet goes to the print dialog');
+  const variants = await page.locator('#print-root [data-testid=label]').evaluateAll((els) => els.map((e) => [e.getAttribute('data-module-dots'), e.querySelector('[data-testid=label-digits]')?.textContent?.trim()]));
+  check(
+    JSON.stringify(variants) === JSON.stringify([['2', '2 dots 0.25 mm'], ['3', '3 dots 0.38 mm']]),
+    `the same value with bars of 2 and 3 printer dots (4 do not fit 40 mm), each named under its bars (${JSON.stringify(variants)})`,
+  );
+  check((await page.locator('#print-root [data-testid=label]').evaluateAll((els) => els.every((e) => e.getAttribute('data-barcode') === '000000'))), 'every copy carries the test value 000000 (reads as no piece at the POS)');
+  await ctx.close();
+
+  await gm.reauth(PEOPLE.gm.password);
+  await gm.must('PUT', '/settings', { changes: { 'print.boxLabelWidthMm': 48, 'print.boxLabelHeightMm': 25, 'print.labelBarDots': 2 } });
+  const bctx = await browser.newContext({ viewport: { width: 1366, height: 768 }, locale: 'ar' });
+  await bctx.addInitScript(printStub);
+  const bpage = await bctx.newPage();
+  globalThis.__page = bpage;
+  await signIn(bpage, BASE, world.bm);
+  await bpage.goto(`${BASE}/inventory/${piece.id}`);
+  await bpage.getByTestId('piece-label-print').click({ timeout: 15_000 });
+  await bpage.selectOption('[data-testid=label-template]', 'BOX');
+  await bpage.getByTestId('label-print-confirm').click();
+  check(await eventually(async () => (await bpage.evaluate(() => window.__prints)) === 1), 'the branch manager prints the box label');
+  const css = await bpage.locator('#print-root style').innerText();
+  const dots = await bpage.locator('#print-root [data-testid=label]').first().getAttribute('data-module-dots');
+  check(css.includes('@page { size: 48mm 25mm; margin: 0; }') && dots === '2', `at the box size (48 × 25 mm) with the 2-dot bars chosen in Settings, though wider would fit ("${css.trim()}", ${dots} dots)`);
+  await bctx.close();
+  await gm.must('PUT', '/settings', { changes: { 'print.labelBarDots': null } });
+}
+
 async function batches(browser, world, bm, pieces) {
   section('Batches: the stock list, the supplier order; the report');
   const ctx = await browser.newContext({ viewport: { width: 1366, height: 768 }, locale: 'ar' });
@@ -252,6 +292,7 @@ async function main() {
     const printed = await labels(browser, world, bm, gm, pieces[0]);
     await cashierAndScan(browser, world, pieces[0], printed);
     await sample(browser);
+    await templates(browser, world, gm, pieces[0]);
     await batches(browser, world, bm, pieces);
     await gm.dispose();
   } catch (e) {
