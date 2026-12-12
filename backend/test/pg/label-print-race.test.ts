@@ -33,7 +33,7 @@ beforeAll(async () => {
   bm = await actor('branch.manager.kh');
   const [krt] = await ctx.db.select().from(t.branches).where(eq(t.branches.code, 'KRT'));
   pieces = await ctx.db.select({ id: t.jewelryItems.id }).from(t.jewelryItems).where(and(eq(t.jewelryItems.branchId, krt.id), eq(t.jewelryItems.status, 'AVAILABLE'))).orderBy(asc(t.jewelryItems.id)).limit(20);
-  await ctx.db.transaction((tx) => ctx.settings.apply(tx, { 'print.labelWidthMm': 40, 'print.labelHeightMm': 12 }, { actor: { id: gm.userId, username: 'general.manager' } }));
+  await ctx.db.transaction((tx) => ctx.settings.apply(tx, { 'print.labelWidthMm': 40, 'print.labelHeightMm': 14 }, { actor: { id: gm.userId, username: 'general.manager' } }));
 }, 120_000);
 afterAll(async () => handle?.close());
 

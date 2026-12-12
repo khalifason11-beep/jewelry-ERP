@@ -1,4 +1,4 @@
-import { PAGE_SIZE_MAX, type Page } from '@jerp/shared';
+import { PAGE_SIZE_MAX, scanValue, type Page } from '@jerp/shared';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
@@ -207,23 +207,35 @@ export function PosPage() {
     setPricesUpdated(false);
   };
 
-  // Barcode scanners type the code and press Enter. LBL-1 (F1, D-lbl1-4): a scanner types 12 digits and Enter in about
+  // Barcode scanners type the code and press Enter. LBL-1 (F1, D-lbl1-4): a scanner types the value and Enter in about
   // 50 ms, before the search shown on the screen refreshes, so the value scanned is looked up exactly here (its barcode
   // or its code, in this branch) and never matched against the rows of an earlier search. Not found: said; nothing added.
+  // LBL-3 (D-lbl3-5): the value is read whatever the keyboard layout (Arabic-Indic digits, J or «ت»); a short value
+  // (4–8 digits, the bars of an LBL-3 label, or typed by hand when a scan fails) is the code J-<n>; 12 or 13 digits are
+  // a barcode (the labels printed before LBL-3). The box takes the focus back for the next scan.
   const onSearchKey = async (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== 'Enter') return;
     e.preventDefault();
-    const term = q.trim();
-    if (!term || !branchId) return;
+    const raw = q.trim();
+    const scanned = scanValue(raw);
+    if (!scanned || !branchId) return;
     setQ('');
+    const term = 'code' in scanned ? scanned.code : 'barcode' in scanned ? scanned.barcode : scanned.text;
     try {
       const found = await get<Page<ItemRow>>('/inventory/items', { branchId, q: term, status: 'AVAILABLE,RESERVED', pageSize: PAGE_SIZE_MAX });
       const lower = term.toLowerCase();
-      const hit = found.rows.find((i) => i.barcode === term || i.code.toLowerCase() === lower);
+      const hit =
+        'code' in scanned
+          ? found.rows.find((i) => i.code.toLowerCase() === lower)
+          : 'barcode' in scanned
+            ? found.rows.find((i) => i.barcode === term)
+            : found.rows.find((i) => i.barcode === term || i.code.toLowerCase() === lower);
       if (hit) add(hit);
-      else toast.error(t('No piece with this code: {code}', { code: term }));
+      else toast.error(t('No piece with this code: {code}', { code: raw }));
     } catch (err) {
       toast.fromError(err);
+    } finally {
+      searchRef.current?.focus();
     }
   };
 
@@ -333,7 +345,7 @@ export function PosPage() {
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 onKeyDown={onSearchKey}
-                placeholder={t('Scan barcode or search by name, code…')}
+                placeholder={t('Scan the barcode, or type the code (e.g. 1234) or a name…')}
                 className="h-10 ps-10 text-[14px]"
                 aria-label={t('Search products')}
               />

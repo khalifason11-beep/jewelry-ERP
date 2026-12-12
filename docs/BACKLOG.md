@@ -271,6 +271,13 @@ piece, copies, first or reprint), shown on the piece page and in the report "Lab
 scanned value up exactly (F1). **Open:** the real label size (a GM setting; check the roll: a 12-digit label needs at
 least 32.3 mm with 1 mm margins). **Left to HW-1:** silent printing, the driver, the real printer and scanner test.
 
+### LBL-3 — Barcodes the scanner reads at the first try · DONE · M · P1
+**Done (plan `docs/plans/LBL-3.md`, owner approval of 2026-12-10, D-lbl3-1…5, no migration, `docs/acceptance/LBL-3.md`):**
+the bars carry the code's short number (`1234` for `J-1234`) instead of the 12-digit barcode; bars at least 8 mm, quiet
+zones at least 3 mm, the code under the bars; a box label template beside the piece tag; the narrowest bar chosen by the
+owner with a barcode quality test sheet; the POS reads a scan or a typed code in Latin or Arabic-Indic digits (and old
+12-digit labels), the search box keeps the focus. **Left to HW-1:** silent printing and the driver's scale.
+
 ### LBL-2 — A piece's label printed while the opening balance is a draft · PHASE 1 DONE · M · P1
 **Done (plan `docs/plans/LBL-2.md`, owner approval and answers of 2026-11-15, D-lbl2-1…5, migrations 0042–0044,
 `docs/acceptance/LBL-2.md`):** an opening line gets its piece code and barcode when it is added (a typed line the next

@@ -14,7 +14,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, inArray, isNotNull } from 'drizzle-orm';
 import { t } from '@jerp/database';
-import { LABEL_MAX_COPIES_BATCH, LABEL_MAX_COPIES_ONE, labelLayout, type LabelPrintKind, type LabelPrintSource } from '@jerp/shared';
+import { LABEL_MAX_COPIES_BATCH, LABEL_MAX_COPIES_ONE, labelLayout, labelValue, type LabelPrintKind, type LabelPrintSource } from '@jerp/shared';
 import type { Actor, Ctx } from '../../core/context';
 import { branchScope, isGlobal, requirePerm } from '../../authz';
 import { writeAudit } from '../../core/audit';
@@ -29,6 +29,8 @@ export interface PrintLabelsInput {
   document?: { type: 'PURCHASE' | 'OPENING'; id: number };
   copies?: number;
   source: LabelPrintSource;
+  /** LBL-3: the piece tag (default) or the box label. */
+  template?: LabelTemplate;
 }
 
 /** The most pieces one document print hands out (a large opening is printed in one go up to this). */
@@ -71,17 +73,27 @@ function assertSees(actor: Actor, branchId: number) {
 
 type PrintSettings = Awaited<ReturnType<Ctx['settings']['get']>>['print'];
 
-/** The General Manager's label size; not set → 409 LABEL_SIZE_NOT_SET (D-lbl1-2). Shared with LBL-2's draft prints. */
-export function labelSizeOf(print: PrintSettings) {
-  if (print.labelWidthMm == null || print.labelHeightMm == null) {
-    throw new AppError(409, 'LABEL_SIZE_NOT_SET', 'Set the label size in Settings first (General Manager)');
+/** LBL-3 (D-lbl3-3): the two label templates: the piece tag (LBL-1's size) and the box label. */
+export const LABEL_TEMPLATES = ['TAG', 'BOX'] as const;
+export type LabelTemplate = (typeof LABEL_TEMPLATES)[number];
+
+/**
+ * The General Manager's size for the template; not set → 409 LABEL_SIZE_NOT_SET (D-lbl1-2). With the bar width the
+ * General Manager fixed (LBL-3, D-lbl3-4; null = the widest that fits). Shared with LBL-2's draft prints.
+ */
+export function labelSizeOf(print: PrintSettings, template: LabelTemplate = 'TAG') {
+  const [widthMm, heightMm] = template === 'BOX' ? [print.boxLabelWidthMm, print.boxLabelHeightMm] : [print.labelWidthMm, print.labelHeightMm];
+  if (widthMm == null || heightMm == null) {
+    throw template === 'BOX'
+      ? new AppError(409, 'LABEL_SIZE_NOT_SET', 'Set the box label size in Settings first (General Manager)')
+      : new AppError(409, 'LABEL_SIZE_NOT_SET', 'Set the label size in Settings first (General Manager)');
   }
-  return { widthMm: print.labelWidthMm, heightMm: print.labelHeightMm, marginMm: print.labelMarginMm };
+  return { widthMm, heightMm, marginMm: print.labelMarginMm, barDots: print.labelBarDots };
 }
 
-/** A barcode that does not fit the size scannably → 409 LABEL_TOO_SMALL with the minimum (shared/src/labels.ts). */
-export function assertLabelFits(size: ReturnType<typeof labelSizeOf>, barcode: string, code: string) {
-  const layout = labelLayout(size, barcode);
+/** A label value that does not fit the size scannably → 409 LABEL_TOO_SMALL with the minimum (shared/src/labels.ts). */
+export function assertLabelFits(size: ReturnType<typeof labelSizeOf>, value: string, code: string) {
+  const layout = labelLayout(size, value, size.barDots);
   if (!layout.ok) {
     throw new AppError(409, 'LABEL_TOO_SMALL', 'This label is too small for a scannable barcode: it needs at least {minWidth} × {minHeight} mm', { minWidth: layout.minWidthMm, minHeight: layout.minHeightMm }, { minWidthMm: layout.minWidthMm, minHeightMm: layout.minHeightMm, code });
   }
@@ -113,15 +125,17 @@ export async function printLabels(ctx: Ctx, actor: Actor, input: PrintLabelsInpu
     });
     // Another branch's piece is "not found" before anything else is said about it.
     for (const i of items) assertSees(actor, i.branchId);
-    const size = labelSizeOf(print);
-    for (const i of items) assertLabelFits(size, i.barcode, i.code);
+    const template = input.template ?? 'TAG';
+    const size = labelSizeOf(print, template);
+    // LBL-3 (D-lbl3-1): the bars carry the code's number (`J-1234` → `1234`), the barcode for any other code.
+    for (const i of items) assertLabelFits(size, labelValue(i.code, i.barcode), i.code);
     const printed = new Set((await tx.select({ itemId: t.labelPrints.itemId }).from(t.labelPrints).where(inArray(t.labelPrints.itemId, ids))).map((r) => r.itemId));
     const batchId = randomUUID();
     const byId = new Map(items.map((i) => [i.id, i]));
     const labels = pieces.map((p) => {
       const i = byId.get(p.itemId)!;
       const kind: LabelPrintKind = printed.has(i.id) ? 'REPRINT' : 'FIRST';
-      return { itemId: i.id, code: i.code, barcode: i.barcode, branchId: i.branchId, copies: p.copies, kind };
+      return { itemId: i.id, code: i.code, barcode: i.barcode, value: labelValue(i.code, i.barcode), branchId: i.branchId, copies: p.copies, kind };
     });
     await tx.insert(t.labelPrints).values(
       labels.map((l) => ({ itemId: l.itemId, branchId: l.branchId, copies: l.copies, kind: l.kind, source: input.source, batchId, printedBy: actor.userId, sessionId: actor.sessionId, idempotencyKey: opts.idem?.key ?? null, createdAt: at })),
@@ -137,9 +151,9 @@ export async function printLabels(ctx: Ctx, actor: Actor, input: PrintLabelsInpu
       at,
       key: 'Labels printed: {n} piece(s), {copies} label(s), {reprints} reprint(s)',
       params: { n: labels.length, copies, reprints: reprints.length },
-      metadata: { source: input.source, pieces: labels.map((l) => ({ code: l.code, copies: l.copies, kind: l.kind })) },
+      metadata: { source: input.source, template, pieces: labels.map((l) => ({ code: l.code, copies: l.copies, kind: l.kind })) },
     });
-    const result = { batchId, size, labels: labels.map(({ branchId: _b, ...l }) => l) };
+    const result = { batchId, template, size, labels: labels.map(({ branchId: _b, ...l }) => l) };
     await opts.idem?.complete(tx, result);
     return result;
   });

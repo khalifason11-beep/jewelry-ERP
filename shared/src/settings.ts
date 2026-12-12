@@ -6,7 +6,7 @@
 // the API accepts changes keyed by the dotted names below (e.g. "security.idleMinutes").
 
 import { z } from 'zod';
-import { LABEL_DEFAULT_MARGIN_MM, LABEL_MAX_HEIGHT_MM, LABEL_MAX_MARGIN_MM, LABEL_MAX_WIDTH_MM, onLabelStep } from './labels';
+import { LABEL_DEFAULT_MARGIN_MM, LABEL_MAX_HEIGHT_MM, LABEL_MAX_MARGIN_MM, LABEL_MAX_MODULE_DOTS, LABEL_MAX_WIDTH_MM, LABEL_MIN_MODULE_DOTS, onLabelStep } from './labels';
 import { INVOICE_FORMATS, PAYMENT_METHODS, PRICING_SETTING_MODES, TWO_FACTOR_ROLES, WEBAUTHN_UV_VALUES, type InvoiceFormat, type PaymentMethod, type PricingSettingMode, type TwoFactorRole, type WebauthnUv } from './enums';
 
 export type GoldRateScope = 'GLOBAL' | 'BRANCH';
@@ -133,6 +133,16 @@ export interface SystemSettings {
     labelWidthMm: number | null;
     labelHeightMm: number | null;
     labelMarginMm: number;
+    /**
+     * LBL-3 (D-lbl3-3): the box label's size in mm (the second template, for large boxes), null until set; the same
+     * margin and rule as the piece label.
+     */
+    boxLabelWidthMm: number | null;
+    boxLabelHeightMm: number | null;
+    /**
+     * LBL-3 (D-lbl3-4): the narrowest bar in printer dots, as chosen with the test sheet; null = the widest that fits.
+     */
+    labelBarDots: number | null;
   };
   backup: {
     /** Warn when the last successful backup is older than this (hours). */
@@ -218,6 +228,9 @@ export const DEFAULT_SETTINGS: SystemSettings = {
     labelWidthMm: null,
     labelHeightMm: null,
     labelMarginMm: LABEL_DEFAULT_MARGIN_MM,
+    boxLabelWidthMm: null,
+    boxLabelHeightMm: null,
+    labelBarDots: null,
   },
   backup: {
     maxAgeHours: 26,
@@ -329,6 +342,10 @@ export const SETTINGS_REGISTRY = {
   'print.labelWidthMm': { schema: labelMm(10, LABEL_MAX_WIDTH_MM).nullable() },
   'print.labelHeightMm': { schema: labelMm(5, LABEL_MAX_HEIGHT_MM).nullable() },
   'print.labelMarginMm': { schema: labelMm(0, LABEL_MAX_MARGIN_MM) },
+  // LBL-3: the box label (same limits and rule) and the bar width chosen with the test sheet (2–4 dots, or automatic).
+  'print.boxLabelWidthMm': { schema: labelMm(10, LABEL_MAX_WIDTH_MM).nullable() },
+  'print.boxLabelHeightMm': { schema: labelMm(5, LABEL_MAX_HEIGHT_MM).nullable() },
+  'print.labelBarDots': { schema: z.number().int().min(LABEL_MIN_MODULE_DOTS).max(LABEL_MAX_MODULE_DOTS).nullable() },
   'backup.maxAgeHours': { schema: int(1, 24 * 14) },
   'backup.maxVerifyAgeDays': { schema: int(1, 90) },
 } satisfies Record<string, SettingDef>;

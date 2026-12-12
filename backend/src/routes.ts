@@ -585,6 +585,8 @@ export function apiRouter(ctx: Ctx, config: Config): Router & { registered: Rout
           document: z.object({ type: z.enum(['PURCHASE', 'OPENING']), id: zIdBody }).strict().optional(),
           copies: z.number().int().min(1).max(LABEL_MAX_COPIES_ONE).optional(),
           source: z.enum(LABEL_PRINT_SOURCES),
+          // LBL-3 (D-lbl3-3): the piece tag (default) or the box label.
+          template: z.enum(labels.LABEL_TEMPLATES).optional(),
         })
         .strict(),
       req.body,
@@ -795,7 +797,7 @@ export function apiRouter(ctx: Ctx, config: Config): Router & { registered: Rout
   route('POST', '/openings/:id/lines/:lineId/label', async (req, res) => {
     const id = parse(zId, req.params.id);
     const lineId = parse(zId, req.params.lineId);
-    const body = parse(z.object({ copies: z.number().int().min(1).max(LABEL_MAX_COPIES_ONE) }).strict(), req.body);
+    const body = parse(z.object({ copies: z.number().int().min(1).max(LABEL_MAX_COPIES_ONE), template: z.enum(labels.LABEL_TEMPLATES).optional() }).strict(), req.body);
     res.json(await runIdempotent(ctx, req, res, (idem) => openingLabels.printOpeningLineLabel(ctx, actorOf(req), id, lineId, body, { idem })));
   });
   // The CSV file is the raw body (text/csv), read by a parser on THIS route only (plan §5: at most 1 MB, 5,000 rows),

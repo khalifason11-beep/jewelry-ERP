@@ -1140,7 +1140,8 @@ async function main() {
       `FIX-NUM-1: saving the Sales card keeps the unsaved count tolerance typed in another card (777), and does not save it ("${await page.locator('[data-testid=count-tolerance] input').inputValue()}")`,
     );
     // LBL-1 (D-lbl1-2): the piece label's size is empty on a new installation; a size too small for a scannable
-    // barcode is said on the screen and refused by the server (409 LABEL_TOO_SMALL); 40 × 12 mm is saved.
+    // barcode is said on the screen and refused by the server (409 LABEL_TOO_SMALL); 40 × 14 mm is saved. LBL-3
+    // (D-lbl3-2): the bars are at least 8 mm high and the quiet zones 3 mm, so the smallest label is 25.1 × 13 mm.
     const printSettings = async () => (await apiGet(page, '/api/settings')).body.settings.print;
     const ps0 = await printSettings();
     check(ps0.labelWidthMm === null && ps0.labelHeightMm === null && ps0.labelMarginMm === 1, 'LBL-1: the label size is not set on a new installation (width and height empty, margin 1 mm)');
@@ -1149,14 +1150,31 @@ async function main() {
     await page.fill('[data-testid=label-height] input', '12');
     await page.getByTestId('label-too-small').waitFor({ timeout: 15_000 });
     const tooSmall = await apiSend(page, 'PUT', '/api/settings', { changes: { 'print.labelWidthMm': 25, 'print.labelHeightMm': 12 } });
-    check(tooSmall.status === 409 && tooSmall.body?.error?.code === 'LABEL_TOO_SMALL' && tooSmall.body.error.details?.minWidthMm === 32.3, `LBL-1: 25 × 12 mm is too small for the 12-digit barcode: said on the screen, refused (409, at least ${tooSmall.body?.error?.details?.minWidthMm} mm wide)`);
+    check(
+      tooSmall.status === 409 && tooSmall.body?.error?.code === 'LABEL_TOO_SMALL' && tooSmall.body.error.details?.minWidthMm === 25.1 && tooSmall.body.error.details?.minHeightMm === 13,
+      `LBL-1/LBL-3: 25 × 12 mm is too small: said on the screen, refused (409, at least ${tooSmall.body?.error?.details?.minWidthMm} × ${tooSmall.body?.error?.details?.minHeightMm} mm: 8 mm bars, 3 mm quiet zones)`,
+    );
     await page.click('[data-testid=label-width] input');
     await page.fill('[data-testid=label-width] input', '40');
+    await page.click('[data-testid=label-height] input');
+    await page.fill('[data-testid=label-height] input', '14');
     await page.getByTestId('label-bars').waitFor({ timeout: 15_000 });
     await page.click('[data-testid=save-labels]');
     await confirmIfAsked(page, GM.password);
     await waitFor(async () => (await printSettings()).labelWidthMm === 40, 'the label size', 15_000);
-    check((await printSettings()).labelHeightMm === 12, 'LBL-1: the General Manager saves the label size 40 × 12 mm (Settings › Piece labels)');
+    check((await printSettings()).labelHeightMm === 14, 'LBL-1: the General Manager saves the label size 40 × 14 mm (Settings › Piece labels)');
+    // LBL-3 (D-lbl3-3, D-lbl3-4): the box label and the bar width are empty on a new installation; the box size follows
+    // the same rule; the test sheet is offered once the piece tag's size is saved.
+    const ps1 = await printSettings();
+    check(ps1.boxLabelWidthMm === null && ps1.boxLabelHeightMm === null && ps1.labelBarDots === null, 'LBL-3: the box label size and the bar width are empty on a new installation (bars: the widest that fits)');
+    const boxSmall = await apiSend(page, 'PUT', '/api/settings', { changes: { 'print.boxLabelWidthMm': 20, 'print.boxLabelHeightMm': 25 } });
+    const boxSaved = await apiSend(page, 'PUT', '/api/settings', { changes: { 'print.boxLabelWidthMm': 48, 'print.boxLabelHeightMm': 25 } });
+    check(boxSmall.status === 409 && boxSmall.body?.error?.code === 'LABEL_TOO_SMALL' && boxSaved.status === 200, `LBL-3: a box label of 20 mm is refused (409 LABEL_TOO_SMALL); 48 × 25 mm is saved (${boxSaved.status})`);
+    const tooWideBars = await apiSend(page, 'PUT', '/api/settings', { changes: { 'print.labelBarDots': 4 } });
+    check(tooWideBars.status === 409 && (await printSettings()).labelBarDots === null, 'LBL-3: bars of 4 dots do not fit the 40 mm tag: refused (409), the bar width stays automatic');
+    await page.reload();
+    await page.getByTestId('label-test-sheet').waitFor({ timeout: 15_000 });
+    check(!(await page.getByTestId('label-test-sheet').isDisabled()) && (await page.getByTestId('label-bar-dots').count()) === 1, 'LBL-3 (screen): Settings › Piece labels offers «اختبار جودة الباركود» and the narrowest-bar choice');
     await signOut(page);
     const PRICE_REASON = 'خصم متفق عليه مع العميل (REH-1)';
     await signIn(page, origin, CASHIER.username, CASHIER.password);
@@ -1380,8 +1398,8 @@ async function main() {
       const [lp] = (await apiGet(page, '/api/inventory/items?status=AVAILABLE&sort=code&pageSize=1')).body.rows;
       const first = await apiSend(page, 'POST', '/api/labels/print', { pieces: [{ itemId: lp.id, copies: 2 }], source: 'PIECE' });
       check(
-        first.status === 200 && first.body.labels?.[0]?.kind === 'FIRST' && first.body.labels[0].barcode === lp.barcode && /^\d{12}$/.test(lp.barcode) && first.body.size?.widthMm === 40,
-        `the branch manager prints 2 labels of ${lp.code}: its 12-digit barcode ${lp.barcode} at 40 × 12 mm, recorded as its FIRST label`,
+        first.status === 200 && first.body.labels?.[0]?.kind === 'FIRST' && first.body.labels[0].barcode === lp.barcode && first.body.labels[0].value === lp.code.slice(2) && /^\d{4,8}$/.test(first.body.labels[0].value) && first.body.size?.widthMm === 40,
+        `the branch manager prints 2 labels of ${lp.code}: the bars carry its short number ${first.body?.labels?.[0]?.value} (LBL-3; its 12-digit barcode ${lp.barcode} stays), at 40 × 14 mm, recorded as its FIRST label`,
       );
       const again = await apiSend(page, 'POST', '/api/labels/print', { pieces: [{ itemId: lp.id, copies: 1 }], source: 'STOCK_LIST' });
       check(again.status === 200 && again.body.labels?.[0]?.kind === 'REPRINT', 'printing it again is recorded as a REPRINT');
@@ -2173,7 +2191,7 @@ async function main() {
       const firstLine = typed[0].body;
       const lp1 = await apiSend(bmB.p, 'POST', `/api/openings/${ob}/lines/${firstLine.id}/label`, { copies: 2 });
       check(
-        lp1.status === 200 && lp1.body.labels[0].kind === 'FIRST' && lp1.body.labels[0].barcode === firstLine.barcode && /^\d{12}$/.test(firstLine.barcode) && lp1.body.size?.widthMm === 40,
+        lp1.status === 200 && lp1.body.labels[0].kind === 'FIRST' && lp1.body.labels[0].barcode === firstLine.barcode && lp1.body.labels[0].value === firstLine.code.slice(2) && lp1.body.size?.widthMm === 40,
         `LBL-2: branch manager B prints the label of draft line ${firstLine.lineNo} before the seal: its reserved barcode ${firstLine.barcode}, recorded as its FIRST label`,
       );
       const lp2 = await apiSend(bmB.p, 'POST', `/api/openings/${ob}/lines/${firstLine.id}/label`, { copies: 1 });
