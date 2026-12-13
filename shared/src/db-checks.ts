@@ -255,7 +255,9 @@ export const DB_EXPR_CHECKS: readonly ExprCheck[] = [
   // ── OPN-1 / CAT-1: optional product, unknown cost, the opening balance (migration 0026)
   { name: 'ck_jewelry_items_description', table: 'jewelry_items', expr: 'description IS NULL OR length(btrim(description)) BETWEEN 1 AND 120' },
   { name: 'ck_sales_unknown_cost_lines_nonneg', table: 'sales', expr: 'unknown_cost_lines >= 0' },
-  { name: 'ck_openings_sealed', table: 'openings', expr: "(status = 'SEALED') = (sealed_at IS NOT NULL AND sealed_by IS NOT NULL)" },
+  // OPN-CANCEL (migration 0045): a cancelled opening was sealed; it says who cancelled it, when and why.
+  { name: 'ck_openings_sealed', table: 'openings', expr: "(status IN ('SEALED', 'CANCELLED')) = (sealed_at IS NOT NULL AND sealed_by IS NOT NULL)" },
+  { name: 'ck_openings_cancelled', table: 'openings', expr: "(status = 'CANCELLED') = (cancelled_at IS NOT NULL AND cancelled_by IS NOT NULL AND cancel_reason IS NOT NULL AND length(btrim(cancel_reason)) BETWEEN 3 AND 200)" },
   karat('opening_lines'),
   { name: 'ck_opening_lines_weights', table: 'opening_lines', expr: 'net_weight_mg > 0 AND net_weight_mg <= gross_weight_mg' },
   { name: 'ck_opening_lines_description', table: 'opening_lines', expr: 'description IS NULL OR length(btrim(description)) BETWEEN 1 AND 120' },

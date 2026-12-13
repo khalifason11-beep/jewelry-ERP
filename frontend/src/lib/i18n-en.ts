@@ -108,6 +108,7 @@ export const EN: Record<string, string> = {
   OPENING_LINE_ADDED: 'Opening balance piece added',
   OPENING_LINE_REMOVED: 'Opening balance piece removed',
   OPENING_SEALED: 'Opening balance sealed',
+  OPENING_CANCELLED: 'Opening balance cancelled',
   OPENING_PIECE_CORRECTED: 'Opening piece corrected',
   OPENING_PIECE_VOIDED: 'Opening piece voided',
   OPENING_SCRAP_LINE_ADDED: 'Opening broken scrap added',

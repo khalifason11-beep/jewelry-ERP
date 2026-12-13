@@ -116,7 +116,7 @@ export async function scrapCorrectionsOf(exec: Executor, openingId: number) {
 }
 
 /** What the opening put into the pool per karat: its sealed lines plus its corrections (the limit of a decrease). */
-async function contributionByKarat(exec: Executor, openingId: number): Promise<Map<number, number>> {
+export async function contributionByKarat(exec: Executor, openingId: number): Promise<Map<number, number>> {
   const m = new Map<number, number>();
   for (const k of (await scrapSummaryOf(exec, openingId)).byKarat) m.set(k.karat, k.weightMg);
   for (const c of await exec.select({ karat: t.openingScrapCorrections.karat, w: t.openingScrapCorrections.weightMgChange }).from(t.openingScrapCorrections).where(eq(t.openingScrapCorrections.openingId, openingId))) {

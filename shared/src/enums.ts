@@ -152,7 +152,8 @@ export type OpeningCorrectionKind = (typeof OPENING_CORRECTION_KINDS)[number];
 export type PurchaseCorrectionField = (typeof PURCHASE_CORRECTION_FIELDS)[number];
 
 /** OPN-1: an opening per branch is a DRAFT until it is sealed, once. */
-export const OPENING_STATUSES = ['DRAFT', 'SEALED'] as const;
+// OPN-CANCEL (D-opncancel-2): a sealed opening never used may be CANCELLED by reversal.
+export const OPENING_STATUSES = ['DRAFT', 'SEALED', 'CANCELLED'] as const;
 export type OpeningStatus = (typeof OPENING_STATUSES)[number];
 /** OPN-1: how a draft line was entered. */
 // LBL-1 (D-lbl1-3): a label print is the piece's first or a reprint; where it was asked for.
@@ -242,6 +243,8 @@ export const AUDIT_ACTIONS = [
   'OPENING_LINE_ADDED',
   'OPENING_LINE_REMOVED',
   'OPENING_SEALED',
+  // OPN-CANCEL: a sealed opening never used, cancelled by reversal.
+  'OPENING_CANCELLED',
   // OPN-FIX: a piece of a sealed opening corrected or voided after the seal
   'OPENING_PIECE_CORRECTED',
   'OPENING_PIECE_VOIDED',

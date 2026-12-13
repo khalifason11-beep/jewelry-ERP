@@ -416,6 +416,24 @@ async function seal(page, gm, cashierApi, world, id, printed) {
   check(detail.grossProfit === null && detail.unknownCostLines === 1, 'the sale’s profit is "—" (NULL) with 1 line of unknown cost');
   await page.goto(`${BASE}/sales/${sold.id}`);
   check(await eventually(async () => (await page.getByTestId('sale-unknown-cost').count()) === 1), 'the sale page says the line is not counted');
+
+  // OPN-CANCEL (D-opncancel-2): the sealed opening offers «إلغاء الرصيد الافتتاحي» to the General Manager; the dialog
+  // says what happens; an opening with a sold piece is refused with its reason in Arabic, and nothing changes.
+  await page.goto(`${BASE}/openings/${id}`);
+  await page.getByTestId('opening-cancel').click({ timeout: 15_000 });
+  const effects = await page.getByTestId('opening-cancel-effects').innerText();
+  check(/تُلغى قطعه/.test(effects) && /انزع الملصقات/.test(effects), `the cancel dialog says what happens before anything (${effects.replace(/\s+/g, ' ').slice(0, 120)}…)`);
+  const cancelConfirm = page.getByTestId('opening-cancel-confirm');
+  check(await cancelConfirm.isDisabled(), 'Cancel stays grey without a reason, the password and the passkey');
+  await page.fill('[data-testid=opening-cancel-reason]', 'تجربة الإلغاء');
+  await page.fill('[data-testid=opening-cancel-password]', world.gm.password);
+  await page.click('[data-testid=opening-cancel-passkey]');
+  await confirmIfAsked(page, world.gm.password);
+  check(await eventually(async () => !(await cancelConfirm.isDisabled())), 'with the reason, the password and the passkey, Cancel is enabled');
+  await cancelConfirm.click();
+  await confirmIfAsked(page, world.gm.password);
+  check(await eventually(async () => /مستعمل/.test(await page.locator('body').innerText())), 'a piece was sold: the cancel is refused, said in Arabic (the opening is in use)');
+  check((await gm.must('GET', `/openings/${id}`)).status === 'SEALED', 'nothing changed: the opening is still sealed');
 }
 
 /** LBL-2: after the seal, the label printed before it scans to exactly that piece; the piece page shows the print. */

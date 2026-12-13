@@ -667,6 +667,15 @@ Owner decisions of 2026-11-11 (the plan's Q1–Q10). Plan `docs/plans/LBL-1.md`.
 | D-lbl1-4 | The POS scan (F1) | On Enter the POS looks the typed value up exactly (barcode, or code case-insensitive) in the branch with its own request, never in the rows of an earlier search; not found: «لا توجد قطعة بهذا الرمز», nothing added; the box empties at once; the same piece twice is added once. | owner (Q1) |
 | D-lbl1-5 | Where printing is offered | The piece page (copies 1–20), the stock list (ticked pieces, 1–5 each, at most 200), the supplier order and the sealed opening ("Print labels of these pieces": the server resolves the document's pieces, at most 2,000; for a branch manager, the pieces in the branch now). **Deviations from the plan:** no separate `/labels/print` page (the app's one print module prints them); no `barcode` field added to the order's lines (the server resolves the pieces). | owner (Q7, Q10); deviations built |
 
+## OPN-CANCEL: cancelling a sealed opening that was never used
+
+Owner approval of 2026-12-13 («موافق على الخطة المقترحة»). Plan `docs/plans/OPN-CANCEL.md`.
+
+| ID | Question | Decision | By |
+|---|---|---|---|
+| D-opncancel-1 | One opening per branch, for good? (relaxes D-opn1-3 for one case) | A sealed opening that was never used may be **cancelled by reversal**, and the branch may then start a new one: one CURRENT (not cancelled) opening per branch. Migration 0045 replaces the whole-table unique `openings_branch_id_unique` by the partial unique index `openings_branch_current_uq` (WHERE status <> 'CANCELLED'), and replaces `ck_openings_status` (adds CANCELLED) and `ck_openings_sealed` (a cancelled opening was sealed). No row changes; nothing is deleted. The owner approved replacing these constraints in writing (this decision). | owner |
+| D-opncancel-2 | How, by whom, and when it is refused | `POST /openings/:id/cancel`, the General Manager (`opening.correct`): a reason (3–200), the password and a fresh passkey. Refused, nothing changed: a draft (409 `OPENING_NOT_SEALED`), already cancelled (409 `OPENING_CANCELLED`), a piece not AVAILABLE in the opening's branch (409 `OPENING_IN_USE` with up to 50 codes), the pool short of the opening's scrap (409 `SCRAP_POOL_SHORT`). In one transaction (the sale's lock order): every piece voided with OPN-FIX's VOID (correction row, VOIDED, status history, ADJUSTMENT −1), the scrap out of the pool with OPN-3 corrections, the opening CANCELLED (who, when, why), one audit entry `OPENING_CANCELLED`. Old codes are never used again. Where it shows (owner's question): not on the homes, the POS, the stock or the reports; the openings list shows the branch's current opening and a small link «رصيد ملغى سابق (n)»; its page is read-only with a «ملغى» banner; the audit trail. | owner |
+
 ## LBL-3: barcodes the scanner reads at the first try
 
 Owner approval of 2026-12-10 («موافق اعتمد الرقم القصير و نفذ الخطة»). Plan `docs/plans/LBL-3.md`.
