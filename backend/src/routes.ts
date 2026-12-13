@@ -52,6 +52,7 @@ import * as openings from './modules/openings/service';
 import * as openingFix from './modules/openings/corrections';
 import * as openingScrap from './modules/openings/scrap';
 import * as openingLabels from './modules/openings/labels';
+import * as openingCancel from './modules/openings/cancel';
 import { runIdempotent } from './core/idempotency';
 import { log } from './core/logger';
 import { defineRoutes } from './core/guard';
@@ -810,6 +811,12 @@ export function apiRouter(ctx: Ctx, config: Config): Router & { registered: Rout
     if (!Buffer.isBuffer(req.body)) throw badRequest('Send the file as CSV (text/csv)');
     const bytes = req.body;
     res.json(await runIdempotent(ctx, req, res, (idem) => openings.importOpeningCsv(ctx, actorOf(req), id, { fileName: fileName ?? 'opening.csv', bytes }, { idem })));
+  });
+  // OPN-CANCEL (D-opncancel-2): a sealed opening never used is cancelled by reversal; the branch can start a new one.
+  route('POST', '/openings/:id/cancel', async (req, res) => {
+    const id = parse(zId, req.params.id);
+    const body = parse(z.object({ reason: z.string().max(1000).optional(), confirmPassword: z.string().max(128).optional() }).strict(), req.body);
+    res.json(await runIdempotent(ctx, req, res, (idem) => openingCancel.cancelOpening(ctx, actorOf(req), id, body, { idem })));
   });
   route('POST', '/openings/:id/seal', async (req, res) => {
     const id = parse(zId, req.params.id);

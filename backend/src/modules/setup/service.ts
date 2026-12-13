@@ -38,7 +38,8 @@ export async function openingStep(ctx: Ctx): Promise<SetupStep> {
   const draft = openings.find((o) => o.status === 'DRAFT');
   if (draft) return { key: 'opening', done: false, state: 'DRAFT', openingId: draft.id };
   if (openings.some((o) => o.status === 'SEALED')) return { key: 'opening', done: true, state: 'SEALED' };
-  const [{ pieces }] = rows<{ pieces: boolean }>(await ctx.db.execute(sql`SELECT EXISTS (SELECT 1 FROM jewelry_items) AS pieces`));
+  // OPN-CANCEL: voided pieces (a cancelled opening's) are not stock: the step comes back until a new opening.
+  const [{ pieces }] = rows<{ pieces: boolean }>(await ctx.db.execute(sql`SELECT EXISTS (SELECT 1 FROM jewelry_items WHERE status <> 'VOIDED') AS pieces`));
   return { key: 'opening', done: !!pieces, state: 'NOT_STARTED' };
 }
 

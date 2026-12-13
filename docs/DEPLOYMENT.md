@@ -455,6 +455,19 @@ neither change history rows nor disable, drop or bypass the triggers, nor grant 
   `OPENING_NEEDS_COMPUTED_PRICES` (a condition or karat correction on FIXED_TAG), `CORRECTION_REASON_REQUIRED`,
   `CONFIRM_PASSWORD_REQUIRED`, `PASSKEY_REQUIRED`, `REAUTH_REQUIRED`.
 
+### OPN-CANCEL: cancelling a sealed opening that was never used (migration 0045)
+
+- **0045** adds who cancelled an opening, when and why, and changes "one opening per branch" to "one current (not
+  cancelled) opening per branch" (D-opncancel-1). No row changes; it applies to a database with data.
+  **46 migrations** (0000–0045); the preflight shows `migrations: 46 of 46 applied`.
+- **New route** (General Manager, `opening.correct`; Idempotency-Key; the password in the request and a fresh
+  passkey): `POST /api/openings/:id/cancel` `{ reason, confirmPassword }`. It voids every piece of the opening, takes its
+  broken scrap back out of the pool, and marks it CANCELLED; the branch may then start a new opening.
+- error codes (409, nothing changed): `OPENING_NOT_SEALED`, `OPENING_CANCELLED` (also when adding to a cancelled
+  opening), `OPENING_IN_USE` (details `pieces`: code, status, branch), `SCRAP_POOL_SHORT`.
+- `GET /api/openings` adds `cancelledOpenings` (id, cancelledAt) per branch and shows only the current opening;
+  `GET /api/openings/:id` adds `cancelledAt`, `cancelReason`, `cancelledByName`.
+
 ### LBL-3: barcodes the scanner reads at the first try (no migration)
 
 - **What changes on a label:** the bars carry the piece code's number (`J-1234` → `1234`) instead of the 12-digit

@@ -2253,6 +2253,35 @@ async function main() {
       const lr = (await apiGet(page, `/api/reports/label-prints?from=2000-01-01&to=2100-01-01`)).body;
       check(lr.rows?.filter((r) => r.source === 'OPENING').length === 8 && lr.rows.some((r) => r.kind === 'REPRINT'), `LBL-1: the General Manager's report "Label prints" lists every print (${lr.rows?.length} rows, first and reprints; the 2 printed before the seal once each)`);
       check(lr.rows.filter((r) => r.source === 'OPENING_DRAFT').map((r) => r.itemCode).join() === extra.code, `LBL-2: the report keeps the label printed for the removed line ${extra.code} (before the seal)`);
+      // OPN-CANCEL (D-opncancel-1, D-opncancel-2): cancelling a sealed opening never used, by reversal. The General
+      // Manager confirms the password and a fresh passkey (the one dialog of a protected flow opens both windows).
+      await page.goto(`${origin}/users`);
+      await startFlow(page, 'new-user', 'user-username', GM.password);
+      await page.keyboard.press('Escape');
+      const openingsNow = (await apiGet(page, '/api/openings')).body.branches;
+      const used = openingsNow.find((x) => x.branchCode === BRANCH.code).opening;
+      const usedTry = await apiSend(page, 'POST', `/api/openings/${used.id}/cancel`, { reason: 'تجربة إلغاء', confirmPassword: GM.password });
+      check(usedTry.status === 409 && usedTry.body.error.code === 'OPENING_IN_USE' && usedTry.body.error.details.pieces.some((x) => x.status === 'SOLD'), `OPN-CANCEL: the opening of ${BRANCH.code}, whose pieces were sold, cannot be cancelled (409 OPENING_IN_USE)`);
+      const scrapOnly = openingsNow.find((x) => x.branchCode === 'RHC').opening;
+      const scrapTry = await apiSend(page, 'POST', `/api/openings/${scrapOnly.id}/cancel`, { reason: 'تجربة إلغاء', confirmPassword: GM.password });
+      check(scrapTry.status === 409 && scrapTry.body.error.code === 'SCRAP_POOL_SHORT', 'OPN-CANCEL: the scrap-only opening of branch C, whose scrap settled a supplier, cannot be cancelled (409 SCRAP_POOL_SHORT)');
+      check((await apiSend(bmB.p, 'POST', `/api/openings/${ob}/cancel`, { reason: 'تجربة إلغاء', confirmPassword: 'x' })).status === 403, 'OPN-CANCEL: the branch manager cannot cancel an opening (403)');
+      const stockB = async () => (await apiGet(page, `/api/reports/stock-weight?branchId=${branchB}`)).body.totals.itemsWeightMg;
+      const stockBefore = await stockB();
+      const cancelled = await apiSend(page, 'POST', `/api/openings/${ob}/cancel`, { reason: 'لم يُعمل بالنظام بسبب الباركود', confirmPassword: GM.password });
+      check(cancelled.status === 200 && cancelled.body.status === 'CANCELLED' && cancelled.body.piecesVoided === 6, `OPN-CANCEL: the General Manager cancels branch B's unused opening (${cancelled.status}): ${cancelled.body?.piecesVoided} pieces voided`);
+      const listB = (await apiGet(page, '/api/openings')).body.branches.find((x) => x.branchId === branchB);
+      const posB = (await apiGet(page, `/api/inventory/items?branchId=${branchB}&origin=OPENING&status=AVAILABLE,RESERVED&pageSize=50`)).body.rows;
+      check(
+        listB.opening === null && listB.cancelledOpenings.length === 1 && posB.length === 0 && (await stockB()) === stockBefore - sealed.body.netWeightMg,
+        `OPN-CANCEL: branch B has no current opening and 1 cancelled one; its opening pieces are out of the POS and the stock weight (−${sealed.body.netWeightMg} mg)`,
+      );
+      const restart = await apiSend(page, 'POST', '/api/openings', { branchId: branchB });
+      const newLine = await apiSend(bmB.p, 'POST', `/api/openings/${restart.body.id}/lines`, { categoryId: ringType.id, description: 'رصيد جديد', karat: 21, condition: 'NEW', grossWeightMg: 1_100, netWeightMg: 1_000 });
+      check(
+        restart.status === 200 && restart.body.status === 'DRAFT' && newLine.status === 200 && !draftCodes.includes(newLine.body.code),
+        `OPN-CANCEL: a new opening for branch B (${restart.status}); its first line takes a new code ${newLine.body?.code} (the old codes are never used again)`,
+      );
       for (const s of [bmA, bmB]) await s.c.close();
       await signOut(page);
     }

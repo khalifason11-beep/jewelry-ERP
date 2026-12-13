@@ -42,6 +42,7 @@ import { reauthenticate } from '../auth/service';
 import { cleanDescription } from '../catalog/service';
 import { currentSellingRates, lockPricingShared, rateKey } from '../pricing/service';
 import { openingCorrectionsOf } from './corrections';
+import { cancelledOpeningsOf } from './cancel';
 import { postOpeningScrap, scrapCorrectionsOf, scrapLineCount, scrapLinesOf, scrapNowOf, scrapSummaryOf } from './scrap';
 
 /** At most this many rows in one file (plan §5: about 550 kB for a typical sheet; the route limits the body to 1 MB). */
@@ -97,6 +98,8 @@ export interface ImportProblem {
 }
 
 const sealedError = (branchCode: string) => new AppError(409, 'OPENING_SEALED', 'The opening of {branch} is sealed: nothing can be added or removed', { branch: branchCode });
+// OPN-CANCEL: a cancelled opening is closed too.
+const cancelledError = (branchCode: string) => new AppError(409, 'OPENING_CANCELLED', 'The opening of {branch} is cancelled: start a new one', { branch: branchCode });
 
 /** The opening row FOR UPDATE (every write takes it, so lines and the seal never interleave) and its branch. */
 async function lockOpening(tx: Executor, id: number) {
@@ -109,6 +112,7 @@ export async function lockDraft(tx: Executor, id: number, actor?: Actor) {
   const r = await lockOpening(tx, id);
   // D-opn4-2: under the lock too (the branch of an opening never changes; this keeps the rule next to the write).
   if (actor && !canSeeOpening(actor, r.opening.branchId)) throw notFound('Opening');
+  if (r.opening.status === 'CANCELLED') throw cancelledError(r.branch.code);
   if (r.opening.status !== 'DRAFT') throw sealedError(r.branch.code);
   return r;
 }
@@ -287,9 +291,20 @@ export async function listOpenings(ctx: Ctx, actor: Actor) {
       scrapWeightMg: sql<number>`(select coalesce(sum(sl.weight_mg), 0) from opening_scrap_lines sl where sl.opening_id = "openings"."id")`.mapWith(Number),
     })
     .from(t.openings)
-    .where(global ? undefined : eq(t.openings.branchId, actor.branchId!));
+    // OPN-CANCEL: the branch's current opening only; its cancelled ones are counted (a small link under the row).
+    .where(and(global ? undefined : eq(t.openings.branchId, actor.branchId!), sql`${t.openings.status} <> 'CANCELLED'`));
   const byBranch = new Map(openings.map((o) => [o.branchId, o]));
-  return { branches: branches.map((b) => ({ branchId: b.id, branchCode: b.code, branchName: b.name, branchNameAr: b.nameAr, opening: byBranch.get(b.id) ?? null })) };
+  const cancelled = await cancelledOpeningsOf(ctx.db, branches.map((b) => b.id));
+  return {
+    branches: branches.map((b) => ({
+      branchId: b.id,
+      branchCode: b.code,
+      branchName: b.name,
+      branchNameAr: b.nameAr,
+      opening: byBranch.get(b.id) ?? null,
+      cancelledOpenings: cancelled.filter((c) => c.branchId === b.id).map(({ branchId: _b, ...c }) => c),
+    })),
+  };
 }
 
 /** `POST /openings`: the DRAFT of a branch; a second opening of the same branch → 409 OPENING_EXISTS. */
@@ -301,7 +316,8 @@ export async function createOpening(ctx: Ctx, actor: Actor, input: { branchId: n
     if (!b || !b.isActive) throw badRequest('Choose an active branch');
     // The branch row lock serializes two creations for one branch (the UNIQUE branch_id is the last line of defence).
     await tx.execute(sql`SELECT 1 FROM branches WHERE id = ${b.id} FOR UPDATE`);
-    const [existing] = await tx.select({ id: t.openings.id, status: t.openings.status }).from(t.openings).where(eq(t.openings.branchId, b.id));
+    // OPN-CANCEL: a cancelled opening does not count; the branch may start a new one.
+    const [existing] = await tx.select({ id: t.openings.id, status: t.openings.status }).from(t.openings).where(and(eq(t.openings.branchId, b.id), sql`${t.openings.status} <> 'CANCELLED'`));
     if (existing) throw new AppError(409, 'OPENING_EXISTS', '{branch} already has an opening balance', { branch: b.code }, { openingId: existing.id, status: existing.status });
     const [o] = await tx.insert(t.openings).values({ branchId: b.id, createdBy: actor.userId, sessionId: actor.sessionId ?? null }).returning();
     await writeAudit(tx, actor, { action: 'OPENING_CREATED', entityType: 'opening', entityId: o.id, branchId: b.id, key: 'Opening balance of {branch} started', params: { branch: ap.text(b.name, b.nameAr) } });
@@ -391,6 +407,10 @@ export async function getOpening(ctx: Ctx, actor: Actor, id: number, q: PageRequ
     status: opening.status,
     createdAt: opening.createdAt,
     sealedAt: opening.sealedAt,
+    // OPN-CANCEL: who cancelled it, when and why (null unless cancelled).
+    cancelledAt: opening.cancelledAt,
+    cancelReason: opening.cancelReason,
+    cancelledByName: opening.cancelledBy ? ((await ctx.db.select({ n: t.users.fullName }).from(t.users).where(eq(t.users.id, opening.cancelledBy)))[0]?.n ?? null) : null,
     summary: { ...(await summaryOf(ctx.db, id)), scrap: await scrapSummaryOf(ctx.db, id), labels: await labelSummaryOf(ctx.db, id) },
     // LBL-2 (D-lbl2-2, owner Q2): the codes of the removed lines (gaps in the numbering), so a reviewer can explain them.
     removedCodes: await removedCodesOf(ctx.db, id),

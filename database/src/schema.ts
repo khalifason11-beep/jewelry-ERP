@@ -462,17 +462,26 @@ export const purchaseCorrections = pgTable(
  * OPN-1 (SPEC §13): one opening per branch, DRAFT → SEALED, General Manager only. The draft lines are not stock;
  * sealing turns them into pieces (origin OPENING, cost unknown) in one transaction. Nothing changes after the seal.
  */
-export const openings = pgTable('openings', {
-  id: serial('id').primaryKey(),
-  branchId: integer('branch_id').notNull().unique().references(() => branches.id),
-  /** DRAFT | SEALED */
-  status: text('status').notNull().default('DRAFT'),
-  createdBy: integer('created_by').notNull().references(() => users.id),
-  createdAt: createdAt(),
-  sealedBy: integer('sealed_by').references(() => users.id),
-  sealedAt: ts('sealed_at'),
-  sessionId: text('session_id'),
-});
+export const openings = pgTable(
+  'openings',
+  {
+    id: serial('id').primaryKey(),
+    /** One current (not cancelled) opening per branch: the partial unique index below (OPN-CANCEL, D-opncancel-1). */
+    branchId: integer('branch_id').notNull().references(() => branches.id),
+    /** DRAFT | SEALED | CANCELLED (OPN-CANCEL: a sealed opening never used, cancelled by reversal) */
+    status: text('status').notNull().default('DRAFT'),
+    createdBy: integer('created_by').notNull().references(() => users.id),
+    createdAt: createdAt(),
+    sealedBy: integer('sealed_by').references(() => users.id),
+    sealedAt: ts('sealed_at'),
+    sessionId: text('session_id'),
+    /** OPN-CANCEL (D-opncancel-2): who cancelled the sealed opening, when and why. */
+    cancelledBy: integer('cancelled_by').references(() => users.id),
+    cancelledAt: ts('cancelled_at'),
+    cancelReason: text('cancel_reason'),
+  },
+  (t) => [uniqueIndex('openings_branch_current_uq').on(t.branchId).where(sql`status <> 'CANCELLED'`)],
+);
 
 /** OPN-1: a CSV file imported into an opening; the same file twice changes nothing (UNIQUE opening, sha256). */
 export const openingImports = pgTable(

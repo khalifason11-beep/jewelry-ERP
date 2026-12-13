@@ -117,7 +117,7 @@ export const COLUMN_CLASSES: Record<string, TableClasses> = {
     cost: words('value_before value_after'),
     safe: words('id purchase_id purchase_item_id field reason confirmed_duplicate corrected_by session_id created_at'),
   },  // OPN-1: the opening balance. Weights, karats, names and who/when: SAFE (who sees it is decided by `opening.manage`).
-  openings: { safe: words('id branch_id status created_by created_at sealed_by sealed_at session_id') },
+  openings: { safe: words('id branch_id status created_by created_at sealed_by sealed_at session_id cancelled_by cancelled_at cancel_reason') },
   opening_lines: { safe: words('id opening_id line_no category_id description karat gross_weight_mg net_weight_mg source import_id item_id created_by created_at condition reserved_code reserved_barcode') },
   opening_imports: { safe: words('id opening_id file_name sha256 row_count created_by created_at') },
   // MNY-1: money transfers between branches (company money moving inside the company: SAFE, no cost).
@@ -185,6 +185,7 @@ export const SAFE_RESPONSE_FIELDS: ReadonlySet<string> = new Set(
     scrapLines grains price
     batchId labels widthMm heightMm marginMm copies printedByName printedByNameAr template barDots
     labelPrints lastPrintedAt removedCodes printed labelPrinted removedAt removedByName removedByNameAr removedCode labelsCopied lineId
+    cancelledOpenings cancelledAt cancelReason cancelledByName piecesVoided
     sealedAt lineCount importId duplicate fileName byType imports lineNo source pieces firstCode lastCode errors errorCount column
     condition byKaratCondition openingId
     scrap scrapLines scrapCorrections scrapNow scrapWeightMg weightMgChange changes removedLineNo

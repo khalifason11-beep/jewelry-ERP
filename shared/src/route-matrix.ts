@@ -188,6 +188,8 @@ export const ROUTE_MATRIX: readonly RouteRule[] = [
   r('POST', '/openings/:id/lines/:lineId/label', 'branch', { all: ['opening.enter'], idempotent: true, idempotencyInTx: true }),
   r('POST', '/openings/:id/import', 'branch', { all: ['opening.enter'], idempotent: true, idempotencyInTx: true }),
   r('POST', '/openings/:id/seal', 'global', { all: ['opening.manage'], reauth: true, idempotent: true, idempotencyInTx: true }),
+  // OPN-CANCEL (D-opncancel-2): cancel a sealed opening never used, by reversal (General Manager: reason, password, passkey).
+  r('POST', '/openings/:id/cancel', 'global', { all: ['opening.correct'], reauth: true, idempotent: true, idempotencyInTx: true }),
   // OPN-FIX (D-opnfix-1…5): correct or void a piece of a sealed opening (reason, password and a fresh passkey); the
   // preview is read-only (no write, no Idempotency-Key).
   r('GET', '/openings/:id/pieces/:itemId/correction-preview', 'global', { all: ['opening.correct'] }),
