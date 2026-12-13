@@ -2282,6 +2282,17 @@ async function main() {
         restart.status === 200 && restart.body.status === 'DRAFT' && newLine.status === 200 && !draftCodes.includes(newLine.body.code),
         `OPN-CANCEL: a new opening for branch B (${restart.status}); its first line takes a new code ${newLine.body?.code} (the old codes are never used again)`,
       );
+      // (screen) The list shows branch B's new draft; the cancelled one is only a small link under the branch's name,
+      // and its page is read-only with the «ملغى» banner (why, who, when).
+      await page.goto(`${origin}/openings`);
+      await page.getByTestId('opening-cancelled-link-RHB').waitFor({ timeout: 15_000 });
+      check(/رصيد ملغى سابق \(1\)/.test(await page.getByTestId('opening-cancelled-link-RHB').innerText()) && (await page.getByTestId('opening-open-RHB').count()) === 1, 'OPN-CANCEL (screen): the list shows branch B\'s current opening; the cancelled one is a small link «رصيد ملغى سابق (1)»');
+      await page.click('[data-testid=opening-cancelled-link-RHB]');
+      await page.getByTestId('opening-cancelled-banner').waitFor({ timeout: 15_000 });
+      check(
+        /لم يُعمل بالنظام بسبب الباركود/.test(await page.getByTestId('opening-cancelled-banner').innerText()) && (await page.getByTestId('opening-cancel').count()) === 0 && (await page.getByTestId('opening-labels-print').count()) === 0,
+        'OPN-CANCEL (screen): the cancelled opening\'s page says why, read-only (no cancel, no label printing)',
+      );
       for (const s of [bmA, bmB]) await s.c.close();
       await signOut(page);
     }

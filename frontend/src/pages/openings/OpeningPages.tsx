@@ -14,7 +14,7 @@
 import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Download, FileUp, Fingerprint, Lock, Plus, Trash2 } from 'lucide-react';
+import { Ban, CheckCircle2, Download, FileUp, Fingerprint, Lock, Plus, Trash2 } from 'lucide-react';
 import { fetchAllPages, parseWeightInput, type Page } from '@jerp/shared';
 import { ApiError, api, errorText, get, postOnce } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
@@ -37,6 +37,8 @@ interface OpeningRow {
   branchName: string;
   branchNameAr: string;
   opening: { id: number; status: 'DRAFT' | 'SEALED'; createdAt: string; sealedAt: string | null; lineCount: number; netWeightMg: number; scrapWeightMg: number } | null;
+  /** OPN-CANCEL: the branch's cancelled openings, newest first (a small link under the branch's name). */
+  cancelledOpenings: { id: number; cancelledAt: string }[];
 }
 interface Summary {
   total: { count: number; grossWeightMg: number; netWeightMg: number };
@@ -91,9 +93,13 @@ interface Opening {
   branchCode: string;
   branchName: string;
   branchNameAr: string;
-  status: 'DRAFT' | 'SEALED';
+  status: 'DRAFT' | 'SEALED' | 'CANCELLED';
   createdAt: string;
   sealedAt: string | null;
+  /** OPN-CANCEL: who cancelled it, when and why (null unless cancelled). */
+  cancelledAt: string | null;
+  cancelReason: string | null;
+  cancelledByName: string | null;
   summary: Summary;
   imports: { id: number; fileName: string; rowCount: number; createdAt: string }[];
   lines: Page<Line>;
@@ -118,8 +124,16 @@ const COLUMN_LABELS: Record<string, string> = { type: 'Type', description: 'Desc
 const CONDITION_LABELS: Record<Condition, string> = { NEW: 'New', USED: 'Used' };
 /** "21K new", "21K used": a group of the review and the rate it needs. */
 const karatCondition = (k: { karat: number; condition: Condition }, t: (k: string) => string) => `${karatLabel(k.karat)} ${t(CONDITION_LABELS[k.condition])}`;
-const statusBadge = (status: 'DRAFT' | 'SEALED' | null, t: (k: string) => string) =>
-  status === 'SEALED' ? <Badge tone="ok">{t('SEALED')}</Badge> : status === 'DRAFT' ? <Badge tone="warn">{t('DRAFT')}</Badge> : <Badge>{t('Not started')}</Badge>;
+const statusBadge = (status: 'DRAFT' | 'SEALED' | 'CANCELLED' | null, t: (k: string) => string) =>
+  status === 'SEALED' ? (
+    <Badge tone="ok">{t('SEALED')}</Badge>
+  ) : status === 'DRAFT' ? (
+    <Badge tone="warn">{t('DRAFT')}</Badge>
+  ) : status === 'CANCELLED' ? (
+    <Badge>{t('CANCELLED')}</Badge>
+  ) : (
+    <Badge>{t('Not started')}</Badge>
+  );
 
 export function OpeningsPage() {
   const { t, L } = useI18n();
@@ -159,7 +173,22 @@ export function OpeningsPage() {
           onRowClick={(r) => r.opening && navigate(`/openings/${r.opening.id}`)}
           emptyTitle={t('No active branch')}
           columns={[
-            { key: 'branch', header: t('Branch'), value: (r) => L(r.branchName, r.branchNameAr), render: (r) => L(r.branchName, r.branchNameAr) },
+            {
+              key: 'branch',
+              header: t('Branch'),
+              value: (r) => L(r.branchName, r.branchNameAr),
+              // OPN-CANCEL: the branch's current opening only; a cancelled one is a small grey link, never a row of its own.
+              render: (r) => (
+                <span className="flex flex-col">
+                  <span>{L(r.branchName, r.branchNameAr)}</span>
+                  {r.cancelledOpenings.length > 0 && (
+                    <Link to={`/openings/${r.cancelledOpenings[0].id}`} onClick={(e) => e.stopPropagation()} className="text-[11.5px] text-ink-400 hover:underline" data-testid={`opening-cancelled-link-${r.branchCode}`}>
+                      {t('Earlier cancelled opening ({n})', { n: r.cancelledOpenings.length })}
+                    </Link>
+                  )}
+                </span>
+              ),
+            },
             { key: 'status', header: t('Status'), value: (r) => r.opening?.status ?? '', render: (r) => statusBadge(r.opening?.status ?? null, t) },
             { key: 'count', header: t('Pieces'), align: 'end', value: (r) => r.opening?.lineCount ?? 0, render: (r) => (r.opening ? num(r.opening.lineCount) : '—') },
             { key: 'weight', header: t('Net weight'), align: 'end', value: (r) => r.opening?.netWeightMg ?? 0, render: (r) => (r.opening ? grams(r.opening.netWeightMg) : '—') },
@@ -197,6 +226,7 @@ export function OpeningPage() {
   if (!opening.data) return <DetailPending query={opening} backTo="/openings" backLabel={t('Back to the opening balances')} notFoundTitle={t('This opening does not exist')} />;
   const o = opening.data;
   const draft = o.status === 'DRAFT';
+  const cancelled = o.status === 'CANCELLED';
   // OPN-4 (D-opn4-1): the seal and the broken scrap are the General Manager's; a branch manager enters the pieces.
   const manages = can('opening.manage');
   return (
@@ -208,7 +238,13 @@ export function OpeningPage() {
             {t('Opening balance of {branch}', { branch: L(o.branchName, o.branchNameAr) })} {statusBadge(o.status, t)}
           </span>
         }
-        subtitle={draft ? t('A draft is not stock yet: nothing here can be sold or moved until it is sealed.') : t('Sealed on {date}: the pieces are in stock and the broken scrap in the scrap stock. Nothing can be added or changed.', { date: dateTime(o.sealedAt) })}
+        subtitle={
+          draft
+            ? t('A draft is not stock yet: nothing here can be sold or moved until it is sealed.')
+            : cancelled
+              ? t('Cancelled: its pieces were voided and its broken scrap taken out of the scrap stock. Kept for the record only.')
+              : t('Sealed on {date}: the pieces are in stock and the broken scrap in the scrap stock. Nothing can be added or changed.', { date: dateTime(o.sealedAt) })
+        }
         actions={
           <>
             {draft && (
@@ -220,12 +256,21 @@ export function OpeningPage() {
               <Button icon={<Download className="size-4" />}>{draft ? t('Export the draft (CSV)') : t('Export the pieces with their codes (CSV)')}</Button>
             </a>
             {/* LBL-1 (D-lbl1-5): the labels of every piece of the sealed opening, in its order. */}
-            {!draft && o.summary.total.count > 0 && (
+            {o.status === 'SEALED' && o.summary.total.count > 0 && (
               <PrintLabelsButton document={{ type: 'OPENING', id: o.id, count: o.summary.total.count }} source="OPENING" label={t('Print labels of these pieces')} testId="opening-labels-print" />
             )}
+            {/* OPN-CANCEL (D-opncancel-2): the General Manager cancels a sealed opening never used, to enter a new one. */}
+            {o.status === 'SEALED' && can('opening.correct') && <CancelOpeningButton opening={o} />}
           </>
         }
       />
+      {cancelled && (
+        <div className="mb-4" data-testid="opening-cancelled-banner">
+          <Alert tone="warning">
+            {t('Cancelled on {date} by {name}: {reason}', { date: dateTime(o.cancelledAt), name: o.cancelledByName ?? '—', reason: o.cancelReason ?? '' })}
+          </Alert>
+        </div>
+      )}
       <SummaryCards summary={o.summary} />
       {o.now && o.corrections.length > 0 && (
         <div className="mb-4 grid gap-4 lg:grid-cols-2">
@@ -675,6 +720,97 @@ function RemovedCodesCard({ rows }: { rows: RemovedCode[] }) {
         </table>
       </Card>
     </div>
+  );
+}
+
+/**
+ * OPN-CANCEL (D-opncancel-2): cancel a sealed opening that was never used. What happens is said first; then the reason,
+ * the password and the passkey (as the seal). The server refuses an opening in use (a piece sold or moved, or its scrap
+ * used) and says which.
+ */
+function CancelOpeningButton({ opening }: { opening: Opening }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button icon={<Ban className="size-4" />} onClick={() => setOpen(true)} data-testid="opening-cancel">
+        {t('Cancel the opening balance')}
+      </Button>
+      {open && <CancelOpeningDialog opening={opening} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+function CancelOpeningDialog({ opening, onClose }: { opening: Opening; onClose: () => void }) {
+  const { t, L } = useI18n();
+  const toast = useToast();
+  const qc = useQueryClient();
+  const keys = useActionKeys();
+  const [reason, setReason] = useState('');
+  const [password, setPassword] = useState('');
+  const [passkeyDone, setPasskeyDone] = useState(false);
+  const [passkeyError, setPasskeyError] = useState<string | null>(null);
+  const reasonOk = reason.trim().length >= 3 && reason.trim().length <= 200;
+  const passkey = useMutation({
+    mutationFn: confirmWithPasskey,
+    onSuccess: () => {
+      setPasskeyDone(true);
+      setPasskeyError(null);
+    },
+    onError: (e) => setPasskeyError(errorText(e)),
+  });
+  const cancel = useMutation({
+    mutationFn: async () => {
+      await openWindowWith(password);
+      return postOnce<{ piecesVoided: number }>(`/openings/${opening.id}/cancel`, { reason: reason.trim(), confirmPassword: password }, keys.for('opening-cancel'));
+    },
+    onSuccess: (r) => {
+      keys.rotate('opening-cancel');
+      toast.success(t('Opening balance cancelled: {n} piece(s) voided. Start a new one from the list.', { n: r.piecesVoided }));
+      qc.invalidateQueries();
+      onClose();
+    },
+    onError: (e) => {
+      keys.rotate('opening-cancel');
+      toast.fromError(e);
+    },
+  });
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={t('Cancel the opening balance of {branch}', { branch: L(opening.branchName, opening.branchNameAr) })}
+      subtitle={t('Only an opening that was never used: no piece sold or moved, its broken scrap still in the scrap stock.')}
+      footer={
+        <>
+          <Button onClick={onClose}>{t('Back')}</Button>
+          <Button variant="danger-solid" icon={<Ban className="size-4" />} disabled={!reasonOk || !password || !passkeyDone} loading={cancel.isPending} onClick={() => cancel.mutate()} data-testid="opening-cancel-confirm">
+            {t('Cancel the opening balance')}
+          </Button>
+        </>
+      }
+    >
+      <ul className="mb-3 list-disc space-y-1 ps-5 text-[13px]" data-testid="opening-cancel-effects">
+        <li>{t('Its {n} piece(s) ({weight}) are voided: out of the stock, the point of sale and the reports.', { n: num(opening.summary.total.count), weight: grams(opening.summary.total.netWeightMg) })}</li>
+        {opening.summary.scrap.weightMg > 0 && <li>{t('Its broken scrap ({weight}) is taken out of the scrap stock.', { weight: grams(opening.summary.scrap.weightMg) })}</li>}
+        <li>{t('Their codes are never used again: take the printed labels off the pieces and destroy them.')}</li>
+        <li>{t('The opening stays in the record as cancelled; the branch can then start a new opening balance.')}</li>
+      </ul>
+      <Field label={t('Reason')} hint={t('3 to 200 characters.')}>
+        <Input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} data-testid="opening-cancel-reason" />
+      </Field>
+      <div className="mt-3">
+        <Field label={t('Your password')}>
+          <Input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} data-testid="opening-cancel-password" />
+        </Field>
+      </div>
+      <div className="mt-3 flex items-center gap-3">
+        <Button icon={passkeyDone ? <CheckCircle2 className="size-4" /> : <Fingerprint className="size-4" />} disabled={passkeyDone} loading={passkey.isPending} onClick={() => passkey.mutate()} data-testid="opening-cancel-passkey">
+          {passkeyDone ? t('Passkey confirmed') : t('Confirm with your passkey')}
+        </Button>
+      </div>
+      {passkeyError && <Alert tone="danger" className="mt-2">{passkeyError}</Alert>}
+    </Dialog>
   );
 }
 

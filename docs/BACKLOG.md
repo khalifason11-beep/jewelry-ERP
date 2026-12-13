@@ -271,6 +271,12 @@ piece, copies, first or reprint), shown on the piece page and in the report "Lab
 scanned value up exactly (F1). **Open:** the real label size (a GM setting; check the roll: a 12-digit label needs at
 least 32.3 mm with 1 mm margins). **Left to HW-1:** silent printing, the driver, the real printer and scanner test.
 
+### OPN-CANCEL — Cancel a sealed opening that was never used · DONE · M · P0
+**Done (plan `docs/plans/OPN-CANCEL.md`, owner approval of 2026-12-13, D-opncancel-1, -2, migration 0045,
+`docs/acceptance/OPN-CANCEL.md`):** the General Manager cancels a sealed opening that was never used (reason, password,
+passkey): its pieces voided, its scrap out of the pool, the opening kept as CANCELLED; the branch starts a new one with
+new codes. Refused when a piece was sold or moved, or its scrap used. Shown only as a small link in the openings list.
+
 ### LBL-3 — Barcodes the scanner reads at the first try · DONE · M · P1
 **Done (plan `docs/plans/LBL-3.md`, owner approval of 2026-12-10, D-lbl3-1…5, no migration, `docs/acceptance/LBL-3.md`):**
 the bars carry the code's short number (`1234` for `J-1234`) instead of the 12-digit barcode; bars at least 8 mm, quiet

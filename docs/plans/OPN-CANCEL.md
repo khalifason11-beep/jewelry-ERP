@@ -1,6 +1,6 @@
 # OPN-CANCEL: cancel a sealed opening balance that was never used, and enter a new one
 
-Status: **approved by the owner on 2026-12-13** («موافق على الخطة المقترحة»), including the replaced constraints below
+Status: **built** (acceptance `docs/acceptance/OPN-CANCEL.md`). **Approved by the owner on 2026-12-13** («موافق على الخطة المقترحة»), including the replaced constraints below
 (D-opncancel-1). The owner's problem: the General Manager sealed a branch's opening balance, but because of the
 barcode problem (fixed in LBL-3) the system was not used; they want to go back to before the opening and enter a new
 one for that branch.
